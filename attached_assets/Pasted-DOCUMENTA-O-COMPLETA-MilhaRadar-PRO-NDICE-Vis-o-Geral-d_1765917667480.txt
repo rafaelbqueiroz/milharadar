@@ -1,0 +1,2735 @@
+DOCUMENTAÇÃO COMPLETA: MilhaRadar PRO
+
+📋 ÍNDICE
+
+Visão Geral do Produto
+Arquitetura Técnica
+Guia de Instalação
+Estrutura do Projeto
+API Reference
+Fontes de Dados
+Motor de Decisão
+Fluxos de Trabalho
+Configuração
+Deploy
+Segurança
+Troubleshooting
+
+
+1. VISÃO GERAL DO PRODUTO
+1.1 O Problema
+Agentes de viagem brasileiros enfrentam:
+
+20-40 minutos por cotação (7+ abas abertas)
+Perda de oportunidades (assentos desaparecem enquanto pesquisam)
+Arbitragem manual (difícil calcular lucro líquido real)
+Caos operacional (5+ atendimentos simultâneos no WhatsApp)
+
+1.2 A Solução
+MilhaRadar PRO é uma plataforma B2B SaaS que:
+
+✅ Agrega 3 métodos de emissão em uma única busca (Milhas, Consolidadora, Pagante)
+✅ Calcula lucro líquido automaticamente (descontando risco + tempo operacional)
+✅ Descobre oportunidades executiva (R$ 2k vs R$ 18k) via busca flexível
+✅ Gera textos WhatsApp prontos para copiar/colar
+✅ Emissor semi-automático (reduz 20min → 2min)
+
+1.3 ICP (Ideal Customer Profile)
+Perfil Principal:
+
+Agente de viagens independente ou micro-agência (1-5 pessoas)
+Atende 50-80 clientes VIP via WhatsApp
+Vende curadoria + rapidez
+Ticket médio: R$ 15-40k/viagem
+Volume: 5-10 emissões/mês
+Dor: "Afogado em cotações, preciso de mesa de decisão"
+
+Perfis Secundários:
+
+Especialista em milhas (Instagram influencer)
+Agente boutique luxury (alto padrão)
+
+1.4 Proposta de Valor
+FeatureBenefícioMétricaBusca UnificadaReduz tempo de cotação40min → 2minMotor de DecisãoMaximiza lucro líquido+R$ 3-5k/vendaDescoberta de OportunidadesVende executiva acessívelR$ 2k vs R$ 18kWhatsApp CopyAcelera resposta ao cliente30s para enviarCRM LightAlertas proativos+40% conversão
+1.5 Monetização
+PlanoPreço/mêsFeaturesICPSTARTERR$ 14750 buscas/dia, 5 alertas, PDF com watermarkAgente iniciantePROR$ 297Ilimitado, 50 alertas, CRM (100 clientes), WhitelabelTarget principalENTERPRISER$ 697Multi-user (5), API, Reports, Automação betaMicro-agência
+ROI: Agente PRO precisa de 1 venda/mês (R$ 3k spread) = 910% ROI.
+
+2. ARQUITETURA TÉCNICA
+2.1 Stack Tecnológico
+yamlBackend:
+  Framework: FastAPI (Python 3.11+)
+  Database: PostgreSQL 15
+  Cache: Redis 7
+  Queue: Celery + Redis
+  Scraping: Playwright + Stealth
+  
+Frontend:
+  Framework: React 18 + TypeScript
+  State: Zustand
+  Routing: React Router v6
+  Styling: TailwindCSS
+  UI: Headless UI + Lucide Icons
+
+Infrastructure:
+  Container: Docker + Docker Compose
+  Proxy: Nginx
+  SSL: Let's Encrypt (Certbot)
+  Deploy: Railway / Render / AWS ECS
+  Monitoring: Sentry + LogTail
+```
+
+### 2.2 Diagrama de Arquitetura
+```
+┌─────────────────────────────────────────────────────────────┐
+│                     FRONTEND (React)                        │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐   │
+│  │Dashboard │  │Cotação   │  │CRM       │  │Config    │   │
+│  └──────────┘  └──────────┘  └──────────┘  └──────────┘   │
+└────────────────────────┬────────────────────────────────────┘
+                         │ HTTPS/REST
+┌────────────────────────▼────────────────────────────────────┐
+│                  BACKEND API (FastAPI)                      │
+│  ┌────────────────────────────────────────────────────┐    │
+│  │  /api/v1/analisar-oportunidade                     │    │
+│  │  /api/v1/buscar-oportunidades (flexível)           │    │
+│  │  /api/v1/clientes, /api/v1/alertas                 │    │
+│  └────────────────────────────────────────────────────┘    │
+└────────────────────────┬────────────────────────────────────┘
+                         │
+        ┌────────────────┴────────────────┐
+        ▼                                 ▼
+┌───────────────────┐          ┌──────────────────┐
+│ DECISION ENGINE   │          │ AGGREGATOR V3    │
+│ - Profit calc     │          │ (Source Matrix)  │
+│ - Risk scoring    │          └────────┬─────────┘
+│ - Recommendations │                   │
+└───────────────────┘                   │
+                         ┌──────────────┴──────────────┐
+                         ▼                             ▼
+                 ┌───────────────┐          ┌──────────────────┐
+                 │ PAGANTE       │          │ MILHAS           │
+                 │ - Duffel      │          │ - Seats.aero API │
+                 │ - Kiwi        │          │ - Smiles Scraper │
+                 │ - Amadeus     │          │ - LATAM Scraper  │
+                 │ - SerpApi     │          │ - Azul Scraper   │
+                 └───────────────┘          └──────────────────┘
+                         │                             │
+                         └──────────────┬──────────────┘
+                                        ▼
+                              ┌──────────────────┐
+                              │ PostgreSQL       │
+                              │ - Cotações       │
+                              │ - Clientes       │
+                              │ - Histórico      │
+                              │ - Config         │
+                              └──────────────────┘
+                                        │
+                                        ▼
+                              ┌──────────────────┐
+                              │ Redis            │
+                              │ - Cache (5min)   │
+                              │ - Celery Queue   │
+                              └──────────────────┘
+```
+
+### 2.3 Source Matrix (Fontes de Dados)
+
+#### TIER 1: Pagante (Benchmark)
+
+| Fonte | Tipo | Cobertura | Confiança | TTL Cache | Custo |
+|-------|------|-----------|-----------|-----------|-------|
+| **Duffel** | API NDC | BR + Americas | 95% | 5min | $3-5/booking |
+| **Kiwi Tequila** | API Metasearch | Global | 85% | 5min | Pay-per-query |
+| **Amadeus** | API GDS | Global completo | 98% | 10min | ~$100/mês + txn |
+| **SerpApi** | Web Scraping | Global visual | 70% | 3min | Pay-per-query |
+
+**Estratégia:** Cascade (Duffel → Kiwi → Amadeus → SerpApi)
+
+#### TIER 2: Milhas (Oportunidades)
+
+| Fonte | Tipo | Cobertura | Moat | TTL Cache | Custo |
+|-------|------|-----------|------|-----------|-------|
+| **Smiles** | Scraper Proprietário | BR + SA | ⭐⭐⭐ Alto | 5min | R$ 100/mês proxies |
+| **LATAM Pass** | Scraper Proprietário | BR + LATAM | ⭐⭐⭐ Alto | 5min | R$ 100/mês proxies |
+| **Azul** | Scraper Proprietário | BR Doméstico | ⭐⭐⭐ Alto | 5min | R$ 100/mês proxies |
+| **Seats.aero** | API Oficial | 24 programas Intl | ⭐⭐ Médio | 10min | $9.99/mês |
+
+**Estratégia:** Doméstico = Scrapers BR | Internacional = Seats.aero
+
+#### TIER 3: Consolidadora
+
+| Fonte | Tipo | Estratégia |
+|-------|------|-----------|
+| **Config Manual** | Agente define | MVP: Estima baseado em benchmark |
+| **API Privada** | Integração futura | Adapter pattern por consolidadora |
+
+### 2.4 Fluxo de Dados (Busca)
+```
+1. REQUEST (Frontend)
+   └─> DecisionRequest {
+         rota: {origem, destino, data, classe},
+         flexibility: {±3 dias},
+         config_agente: {markup, pesos}
+       }
+
+2. AGGREGATOR V3 (Backend)
+   ├─> Busca Pagante (CASCADE)
+   │   ├─> Duffel API
+   │   ├─> Kiwi API (se Duffel falhar)
+   │   ├─> Amadeus API (se Kiwi falhar)
+   │   └─> SerpApi (último recurso)
+   │
+   ├─> Busca Milhas (HYBRID)
+   │   ├─> Smiles Scraper (se BR)
+   │   ├─> LATAM Scraper (se BR)
+   │   ├─> Azul Scraper (se BR doméstico)
+   │   └─> Seats.aero API (se Internacional)
+   │
+   └─> Estima Consolidadora
+       └─> Benchmark * 0.88 (desconto médio 12%)
+
+3. MILHEIRO CONVERTER
+   └─> Converte pontos → BRL usando bandas configuradas
+
+4. DECISION ENGINE
+   ├─> Calcula lucro bruto/líquido
+   ├─> Aplica hard gates (disponibilidade, confiança)
+   ├─> Calcula scores ponderados
+   └─> Elege recomendação
+
+5. WHATSAPP GENERATOR
+   └─> Gera 2 textos (cliente + agente)
+
+6. RESPONSE (para Frontend)
+   └─> DecisionResponse {
+         opcoes: [milhas, consolidadora, pagante],
+         recomendacao: {...},
+         contexto: {benchmark, scores}
+       }
+
+3. GUIA DE INSTALAÇÃO
+3.1 Pré-requisitos
+bash# Sistema
+- Ubuntu 20.04+ / macOS 12+ / Windows 11 + WSL2
+- Docker 24+ e Docker Compose 2.20+
+- Node.js 18+ e npm 9+
+- Python 3.11+
+
+# Contas Necessárias (APIs)
+- Duffel: https://duffel.com/signup
+- Kiwi: https://tequila.kiwi.com/
+- Amadeus: https://developers.amadeus.com/
+- SerpApi: https://serpapi.com/
+- Seats.aero: https://seats.aero/
+3.2 Instalação Local
+bash# 1. Clone o repositório
+git clone https://github.com/sua-org/milharadar-pro.git
+cd milharadar-pro
+
+# 2. Configure variáveis de ambiente
+cp .env.example .env
+# Edite .env com suas API keys
+
+# 3. Backend Setup
+cd backend
+python -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+
+# 4. Database Setup
+docker-compose up -d postgres redis
+alembic upgrade head  # Migrations
+
+# 5. Frontend Setup
+cd ../frontend
+npm install
+
+# 6. Inicie os serviços
+# Terminal 1 (Backend)
+cd backend
+uvicorn app.main:app --reload --port 8000
+
+# Terminal 2 (Frontend)
+cd frontend
+npm run dev
+
+# Terminal 3 (Celery Worker - opcional)
+cd backend
+celery -A app.celery_app worker --loglevel=info
+3.3 Docker Compose (Recomendado)
+bash# Inicia todo o stack
+docker-compose up -d
+
+# Serviços disponíveis:
+# - Frontend: http://localhost:3000
+# - Backend API: http://localhost:8000
+# - API Docs: http://localhost:8000/docs
+# - PostgreSQL: localhost:5432
+# - Redis: localhost:6379
+```
+
+---
+
+## 4. ESTRUTURA DO PROJETO
+```
+milharadar-pro/
+├── backend/
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── main.py                    # FastAPI app
+│   │   │
+│   │   ├── models/
+│   │   │   ├── __init__.py
+│   │   │   ├── enums.py               # ViaEmissao, ClasseVoo, RiskFlag
+│   │   │   └── schemas.py             # Pydantic models
+│   │   │
+│   │   ├── services/
+│   │   │   ├── __init__.py
+│   │   │   ├── aggregator_v3.py       # FlightAggregatorV3
+│   │   │   ├── decision_engine.py     # DecisionEngine
+│   │   │   ├── opportunity_finder.py  # OpportunityFinderV2
+│   │   │   ├── whatsapp_generator.py  # WhatsAppGenerator
+│   │   │   ├── milheiro.py            # MilheiroConverterV2
+│   │   │   │
+│   │   │   ├── sources/               # Clientes de APIs
+│   │   │   │   ├── duffel_client.py
+│   │   │   │   ├── kiwi_client.py
+│   │   │   │   ├── amadeus_client.py
+│   │   │   │   ├── serpapi_client.py
+│   │   │   │   └── seats_aero_api.py
+│   │   │   │
+│   │   │   └── scrapers/              # Scrapers proprietários
+│   │   │       ├── smiles.py
+│   │   │       ├── latam.py
+│   │   │       └── azul.py
+│   │   │
+│   │   ├── routers/
+│   │   │   ├── __init__.py
+│   │   │   ├── decisao.py             # Endpoints de cotação
+│   │   │   ├── clientes.py            # CRUD clientes
+│   │   │   └── alertas.py             # Sistema de alertas
+│   │   │
+│   │   ├── db/
+│   │   │   ├── __init__.py
+│   │   │   ├── database.py            # SQLAlchemy setup
+│   │   │   └── models.py              # ORM models
+│   │   │
+│   │   └── config/
+│   │       ├── __init__.py
+│   │       ├── settings.py            # Pydantic Settings
+│   │       └── sources.yaml           # Source Matrix config
+│   │
+│   ├── tests/
+│   ├── alembic/                       # Database migrations
+│   ├── requirements.txt
+│   ├── Dockerfile
+│   └── .env.example
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── DecisionCard.tsx       # Mesa de decisão
+│   │   │   ├── OpportunityCalendar.tsx
+│   │   │   ├── OptionCard.tsx
+│   │   │   └── SegmentedControl.tsx
+│   │   │
+│   │   ├── pages/
+│   │   │   ├── Dashboard.tsx
+│   │   │   ├── NewQuote.tsx
+│   │   │   ├── QuoteResult.tsx
+│   │   │   ├── Clients.tsx
+│   │   │   └── Settings.tsx
+│   │   │
+│   │   ├── services/
+│   │   │   ├── api.ts                 # API client
+│   │   │   └── mockApi.ts
+│   │   │
+│   │   ├── store/
+│   │   │   └── appStore.ts            # Zustand global state
+│   │   │
+│   │   ├── types/
+│   │   │   └── index.ts               # TypeScript types
+│   │   │
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   │
+│   ├── public/
+│   ├── package.json
+│   ├── tailwind.config.js
+│   ├── vite.config.ts
+│   └── Dockerfile
+│
+├── docker-compose.yml
+├── .gitignore
+└── README.md
+
+5. API REFERENCE
+5.1 Autenticação
+httpPOST /api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "agente@example.com",
+  "password": "senha123"
+}
+
+Response 200:
+{
+  "access_token": "eyJ...",
+  "token_type": "bearer",
+  "expires_in": 3600
+}
+```
+
+Todas as requests subsequentes devem incluir:
+```
+Authorization: Bearer {access_token}
+5.2 Endpoints Principais
+5.2.1 Análise de Oportunidade (Busca Pontual)
+httpPOST /api/v1/analisar-oportunidade
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "rota": {
+    "origem": "GRU",
+    "destino": "LIS",
+    "data_ida": "2025-03-15",
+    "classe": "executiva",
+    "passageiros": 1
+  },
+  "prioridade": "margem",
+  "config_agente": {
+    "custo_hora_brl": 150.00,
+    "markup_padrao_pct": 15.0,
+    "peso_lucro": 0.6,
+    "peso_velocidade": 0.2,
+    "peso_seguranca": 0.2
+  }
+}
+
+Response 200:
+{
+  "rota": {...},
+  "opcoes": [
+    {
+      "via": "milhas",
+      "source": "seats_aero_api_tap",
+      "pricing": {
+        "custo_base_brl": 2100.00,
+        "preco_final_brl": 6500.00
+      },
+      "gross_profit_brl": 4400.00,
+      "net_profit_brl": 4200.00,
+      "roi_pct": 200.0,
+      "time_to_execute_min": 20,
+      "confidence_score": 0.90,
+      "availability_seats": 4,
+      "validade_minutos": 180,
+      "risk_flags": [],
+      "breakdown": {
+        "pontos_necessarios": 50000,
+        "taxas_embarque_brl": 250.00,
+        "custo_aquisicao_pontos_brl": 1850.00
+      },
+      "cta": {
+        "type": "abrir_link",
+        "url": "https://..."
+      }
+    },
+    {
+      "via": "consolidadora",
+      ...
+    },
+    {
+      "via": "pagante",
+      ...
+    }
+  ],
+  "recomendacao": {
+    "via_recomendada": "milhas",
+    "justificativa_curta": "Economia máxima (lucro líq: R$ 4.200)",
+    "justificativa_detalhada": "...",
+    "confianca": 0.85,
+    "score_final": 82.5,
+    "requer_revisao_manual": false,
+    "whatsapp": {
+      "cliente": "🛫 GRU → LIS\n📅 15/03...",
+      "agente": "📊 ANÁLISE INTERNA\n..."
+    }
+  },
+  "contexto": {
+    "benchmark_mercado_brl": 18250.00,
+    "scores_debug": {...},
+    "avisos": ["Valores baseados em cotação atual do milheiro"]
+  }
+}
+5.2.2 Busca de Oportunidades (Flexível)
+httpPOST /api/v1/buscar-oportunidades
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "rota": {
+    "origem": "GRU",
+    "destino": "LIS",
+    "data_ida": "2025-03-15",
+    "classe": "executiva",
+    "passageiros": 1,
+    "flexibility": {
+      "flex_days_before": 3,
+      "flex_days_after": 3,
+      "allow_mixed_cabin": false,
+      "optimize_for": "price"
+    }
+  },
+  "search_mode": "on_demand",
+  "prioridade": "margem"
+}
+
+Response 200:
+{
+  "rota_original": {...},
+  "baseline_price": 18250.00,
+  "opportunities": [
+    {
+      "data": "2025-03-12",
+      "opcoes": [...],
+      "savings_vs_baseline": 17050.00,
+      "savings_pct": 93.4,
+      "score": 95.2
+    },
+    {
+      "data": "2025-03-18",
+      "opcoes": [...],
+      "savings_vs_baseline": 16850.00,
+      "savings_pct": 92.3,
+      "score": 91.8
+    }
+  ],
+  "best_opportunity": {
+    "data": "2025-03-12",
+    ...
+  },
+  "total_windows_scanned": 7
+}
+5.2.3 CRM - Clientes
+http# Listar clientes
+GET /api/v1/clientes
+Authorization: Bearer {token}
+
+Response 200:
+{
+  "clientes": [
+    {
+      "id": "uuid",
+      "nome": "Maria Fernandes",
+      "email": "maria@example.com",
+      "telefone": "+5511999999999",
+      "preferencias": {
+        "destinos_favoritos": ["Europa", "EUA"],
+        "classe_preferida": "executiva",
+        "budget_max": 8000
+      },
+      "alertas_ativos": 2,
+      "viagens_realizadas": 3
+    }
+  ],
+  "total": 42
+}
+
+# Criar alerta para cliente
+POST /api/v1/clientes/{cliente_id}/alertas
+{
+  "origem": "GRU",
+  "destino": "LIS",
+  "classe": "executiva",
+  "budget_max": 8000,
+  "flexibilidade_dias": 7
+}
+
+6. FONTES DE DADOS
+6.1 Duffel (NDC)
+Documentação: https://duffel.com/docs/api
+Configuração:
+python# .env
+DUFFEL_API_KEY=duffel_live_xxx
+Uso:
+pythonfrom app.services.sources.duffel_client import DuffelClient
+
+client = DuffelClient(api_key=config.duffel_api_key)
+offers = await client.search_offers(
+    origin="GRU",
+    destination="LIS",
+    departure_date=date(2025, 3, 15),
+    cabin_class="business"
+)
+Rate Limits: ~100 req/min
+6.2 Kiwi Tequila
+Documentação: https://tequila.kiwi.com/
+Configuração:
+python# .env
+KIWI_API_KEY=xxx
+Rate Limits: ~60 req/min
+6.3 Amadeus Self-Service
+Documentação: https://developers.amadeus.com/
+OAuth2 Flow:
+python# Token expira em 30min
+token = await client._get_access_token()
+Rate Limits: Depende do plano (geralmente ~10-20 req/sec)
+6.4 Seats.aero API
+Documentação: https://developers.seats.aero/
+Configuração:
+python# .env
+SEATS_AERO_API_KEY=xxx
+Programas Suportados: 24 programas (TAP, United, AA, etc.)
+Rate Limits: ~30 req/min
+Importante: Entender diferença entre Saver vs Dynamic pricing.
+6.5 Scrapers Proprietários
+Smiles:
+python# Playwright + Stealth + Residential Proxies
+await scraper.buscar(
+    origem="GRU",
+    destino="LIS",
+    data="2025-03-15"
+)
+Anti-Bot Strategy:
+
+Playwright headless
+Stealth plugin
+Residential proxies (BrightData/IPRoyal)
+User-Agent rotation
+Rate limiting (5 req/min por IP)
+
+Custo: R$ 100-150/mês (proxies)
+
+7. MOTOR DE DECISÃO
+7.1 Fórmulas de Cálculo
+Lucro Bruto
+pythongross_profit_brl = sell_price_brl - cost_base_brl
+gross_profit_pct = (gross_profit_brl / cost_base_brl) * 100
+Custo Operacional
+pythoncusto_operacional = (
+    (time_to_execute_min / 60) * config.custo_hora_brl +
+    penalidade_risco +
+    penalidade_confianca
+)
+
+penalidade_risco:
+  - baixa_disponibilidade: +R$ 200
+  - troca_complexa: +R$ 100
+  - suporte_limitado: +R$ 150
+  
+penalidade_confianca:
+  - confidence < 0.8: +R$ 200 * (1 - confidence)
+Lucro Líquido
+pythonnet_profit_brl = gross_profit_brl - custo_operacional
+roi_pct = (net_profit_brl / cost_base_brl) * 100
+Score Ponderado
+python# Normalização por segmento
+teto_lucro = {
+    (Economica, Doméstico): 1500,
+    (Economica, Internacional): 3000,
+    (Executiva, Doméstico): 3000,
+    (Executiva, Internacional): 8000,
+    (Primeira, Internacional): 15000
+}
+
+score_lucro = min(net_profit_brl / teto_lucro, 1.0)
+score_tempo = max(0, 1 - (time_to_execute_min / 60))
+score_seguranca = confidence_score
+
+# Aplicar pesos por prioridade
+if prioridade == MARGEM:
+    pesos = (0.7, 0.1, 0.2)
+elif prioridade == VELOCIDADE:
+    pesos = (0.2, 0.6, 0.2)
+else:  # SEGURANCA
+    pesos = (0.2, 0.2, 0.6)
+
+score_final = (
+    score_lucro * pesos[0] +
+    score_tempo * pesos[1] +
+    score_seguranca * pesos[2]
+) * 100
+7.2 Hard Gates
+python# Gate 1: Disponibilidade mínima
+if availability_seats < config.min_availability_seats:
+    opcao.cta = CtaAction(
+        type=CtaType.MANUAL_REVIEW,
+        reason="Disponibilidade abaixo do mínimo"
+    )
+    continue
+
+# Gate 2: Confiança mínima
+if confidence_score < config.min_confidence_score:
+    opcao.cta = CtaAction(
+        type=CtaType.MANUAL_REVIEW,
+        reason=f"Confiança {confidence_score:.0%} abaixo do mínimo"
+    )
+    continue
+7.3 Identificação de Super Deals
+python# Oportunidade = Custo < 30% do benchmark
+is_super_deal = (
+    opcao.pricing.custo_base_brl < 
+    (benchmark_price * Decimal("0.30"))
+)
+
+if is_super_deal:
+    opcao.risk_flags.append(RiskFlag.SUPER_DEAL)
+    opcao.economia_vs_benchmark = benchmark_price - opcao.pricing.custo_base_brl
+    opcao.economia_pct = (opcao.economia_vs_benchmark / benchmark_price) * 100
+
+8. FLUXOS DE TRABALHO
+8.1 Cotação Reativa (Cliente Pede)
+mermaidsequenceDiagram
+    Cliente->>Agente: WhatsApp: "Quero Miami em julho"
+    Agente->>Frontend: Acessa /cotacao/nova
+    Frontend->>Backend: POST /analisar-oportunidade
+    Backend->>Aggregator: buscar_todas_opcoes()
+    
+    par Busca Paralela
+        Aggregator->>Duffel: search_offers()
+        Aggregator->>SeatsAero: get_availability()
+        Aggregator->>SmilesScraper: buscar()
+    end
+    
+    Aggregator->>DecisionEngine: processar()
+    DecisionEngine->>Backend: DecisionResponse
+    Backend->>Frontend: JSON
+    Frontend->>Agente: Mesa de Decisão
+    Agente->>Frontend: Clica "Copiar WhatsApp"
+    Agente->>Cliente: Cola no WhatsApp
+    Cliente->>Agente: "Pode emitir!"
+    Agente->>Frontend: Clica "Emitir"
+8.2 Descoberta de Oportunidade (Proativo)
+mermaidsequenceDiagram
+    CeleryScheduler->>OpportunityScanner: scan_hot_routes() (a cada 30min)
+    OpportunityScanner->>Database: Busca rotas monitoradas
+    
+    loop Para cada rota
+        OpportunityScanner->>OpportunityFinder: buscar_com_flexibilidade()
+        OpportunityFinder->>Aggregator: Busca ±7 dias
+        Aggregator-->>OpportunityFinder: Resultados
+        OpportunityFinder->>OpportunityFinder: Identifica super_deals
+        
+        alt Super Deal Encontrado
+            OpportunityFinder->>Database: Salva oportunidade
+            OpportunityFinder->>WhatsAppAPI: Notifica agente
+            WhatsAppAPI->>Agente: 🚨 OPORTUNIDADE GRU→LIS R$ 5.7k lucro
+        end
+    end
+8.3 Busca Flexível (Descoberta Manual)
+mermaidsequenceDiagram
+    Agente->>Frontend: /cotacao/nova + "Flexível ±3 dias"
+    Frontend->>Backend: POST /buscar-oportunidades
+    Backend->>OpportunityFinder: buscar_oportunidade_executiva()
+    
+    OpportunityFinder->>Aggregator: Benchmark (data exata)
+    Aggregator-->>OpportunityFinder: R$ 18.250
+    
+    par Janela ±3 dias
+        OpportunityFinder->>Aggregator: Busca award 12/Mar
+        OpportunityFinder->>Aggregator: Busca award 13/Mar
+        OpportunityFinder->>Aggregator: Busca award 14/Mar
+        OpportunityFinder->>Aggregator: Busca award 15/Mar
+        OpportunityFinder->>Aggregator: Busca award 16/Mar
+        OpportunityFinder->>Aggregator: Busca award 17/Mar
+        OpportunityFinder->>Aggregator: Busca award 18/Mar
+    end
+    
+    OpportunityFinder->>OpportunityFinder: Calcula savings & scores
+    OpportunityFinder-->>Backend: FlexibleSearchResponse
+    Backend-->>Frontend: JSON
+    Frontend->>Agente: Calendário de Oportunidades
+
+9. CONFIGURAÇÃO
+9.1 Variáveis de Ambiente
+bash# .env
+
+# Backend
+API_ENV=development
+API_HOST=0.0.0.0
+API_PORT=8000
+SECRET_KEY=your-secret-key-here
+ALLOWED_ORIGINS=http://localhost:3000,https://app.milharadar.com
+
+# Database
+DATABASE_URL=postgresql://user:password@localhost:5432/milharadar
+REDIS_URL=redis://localhost:6379/0
+
+# APIs - Pagante
+DUFFEL_API_KEY=duffel_live_xxx
+KIWI_API_KEY=xxx
+AMADEUS_API_KEY=xxx
+AMADEUS_API_SECRET=xxx
+SERPAPI_API_KEY=xxx
+
+# APIs - Milhas
+SEATS_AERO_API_KEY=xxx
+
+# Proxies (Scrapers)
+BRIGHTDATA_USERNAME=xxx
+BRIGHTDATA_PASSWORD=xxx
+IPROYAL_API_KEY=xxx
+
+# WhatsApp Business API (futuro)
+WHATSAPP_API_TOKEN=xxx
+WHATSAPP_PHONE_NUMBER_ID=xxx
+
+# Monitoring
+SENTRY_DSN=xxx
+LOGTAIL_TOKEN=xxx
+9.2 Configuração do Agente
+python# Via frontend ou API
+{
+  "custo_hora_brl": 150.00,
+  "nome_agencia": "Carla Viagens VIP",
+  
+  # Pesos do motor de decisão
+  "peso_lucro": 0.6,
+  "peso_velocidade": 0.2,
+  "peso_seguranca": 0.2,
+  
+  # Política de precificação
+  "markup_padrao_pct": 15.0,
+  "taxa_servico_fixa_brl": 0.0,  # Opcional
+  
+  # Tolerâncias
+  "min_confidence_score": 0.6,
+  "min_availability_seats": 1,
+  
+  # Consolidadora
+  "consolidadora": {
+    "comissao_media_pct": 10.0,
+    "tempo_emissao_medio_min": 5,
+    "custo_operacional_fixo_brl": 15.0
+  },
+  
+  # Milheiro (bandas customizadas)
+  "milheiro_cpp": {
+    "smiles": 0.0190,  # R$ 19/1k pontos
+    "latam": 0.0220,
+    "azul": 0.0165,
+    "tap": 0.0195
+  }
+}
+
+10. DEPLOY
+10.1 Railway (Recomendado para MVP)
+bash# 1. Instale Railway CLI
+npm install -g @railway/cli
+
+# 2. Login
+railway login
+
+# 3. Crie projeto
+railway init
+
+# 4. Adicione serviços
+railway add postgresql
+railway add redis
+
+# 5. Configure variáveis
+railway variables set DUFFEL_API_KEY=xxx
+railway variables set KIWI_API_KEY=xxx
+# ... outras variáveis
+
+# 6. Deploy
+railway up
+Custo estimado: $20-50/mês (Hobby Plan)
+10.2 Docker Compose (Produção)
+yaml# docker-compose.prod.yml
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: always
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - postgres
+      - redis
+    restart: always
+
+  celery:
+    build: ./backend
+    command: celery -A app.celery_app worker -l info
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+    restart: always
+
+  celery-beat:
+    build: ./backend
+    command: celery -A app.celery_app beat -l info
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+    restart: always
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    restart: always
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/nginx/ssl
+    depends_on:
+      - backend
+      - frontend
+    restart: always
+
+volumes:
+  postgres_data:
+10.3 CI/CD (GitHub Actions)
+yaml# .github/workflows/deploy.yml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Run tests
+        run: |
+          cd backend
+          pip install -r requirements.txt
+          pytest
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Deploy to Railway
+        run: |
+          railway up
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+11. SEGURANÇA
+11.1 Autenticação
+python# JWT com expiração de 1 hora
+from jose import jwt
+from datetime import datetime, timedelta
+
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.utcnow() + timedelta(hours=1)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm="HS256")
+    return encoded_jwt
+11.2 Rate Limiting
+pythonfrom slowapi import Limiter
+from slowapi.util import get_remote_address
+
+limiter = Limiter(key_func=get_remote_address)
+
+@app.post("/api/v1/analisar-oportunidade")
+@limiter.limit("10/minute")  # 10 req/min por IP
+async def analisar(...):
+    ...
+11.3 Proteção de API Keys
+python# NUNCA commitar .env
+# Usar secrets manager em produção (Railway Secrets, AWS Secrets Manager)
+
+# Validar API keys
+if not config.duffel_api_key:
+    raise ValueError("DUFFEL_API_KEY não configurada")
+11.4 CORS
+pythonfrom fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+```
+
+---
+
+## 12. TROUBLESHOOTING
+
+### 12.1 Problemas Comuns
+
+#### "Duffel retorna vazio"
+```
+Causa: Rate limit ou origem/destino inválidos
+Solução:
+- Verificar rate limit (max 100 req/min)
+- Validar códigos IATA (3 letras, maiúsculas)
+- Checar logs: tail -f logs/duffel.log
+```
+
+#### "Scraper bloqueado (403)"
+```
+Causa: Anti-bot detectou
+Solução:
+- Verificar se proxy está funcionando
+- Aumentar delay entre requisições
+- Rotacionar User-Agent
+- Checar stealth plugin: playwright install chromium
+```
+
+#### "Seats.aero retorna 401"
+```
+Causa: API key inválida ou expirada
+Solução:
+- Verificar .env: SEATS_AERO_API_KEY
+- Renovar subscription: https://seats.aero/pricing
+- Testar manualmente: curl -H "Authorization: Bearer $KEY" https://api.seats.aero/v1/availability
+```
+
+#### "Frontend não conecta ao backend"
+```
+Causa: CORS ou URL incorreta
+Solução:
+- Verificar ALLOWED_ORIGINS no .env
+- Checar REACT_APP_API_URL no frontend/.env
+- Inspecionar Network tab no navegador (F12)
+12.2 Logs e Debugging
+bash# Backend logs
+docker-compose logs -f backend
+
+# Celery logs
+docker-compose logs -f celery
+
+# Database logs
+docker-compose logs -f postgres
+
+# Frontend logs
+docker-compose logs -f frontend
+
+# Logs detalhados de uma request
+export LOG_LEVEL=DEBUG
+uvicorn app.main:app --reload --log-level debug
+12.3 Performance
+python# Monitorar tempo de resposta
+import time
+
+@app.middleware("http")
+async def add_process_time_header(request, call_next):
+    start_time = time.time()
+    response = await call_next(request)
+    process_time = time.time() - start_time
+    response.headers["X-Process-Time"] = str(process_time)
+    return response
+
+# Meta: <3s para busca padrão, <30s para busca flexível
+12.4 Cache Hit Rate
+python# Monitorar eficiência do cache
+redis-cli INFO stats
+
+# Ideal: hit rate > 70%
+# Se baixo: aumentar TTL ou revisar estratégia
+
+🎉 CONCLUSÃO
+Esta documentação cobre:
+
+✅ Visão completa do produto e arquitetura
+✅ Guia de instalação e setup
+✅ API reference detalhado
+✅ Fontes de dados e integrações
+✅ Motor de decisão (fórmulas)
+✅ Fluxos de trabalho (diagramas)
+✅ Configuração e deploy
+✅ Segurança e troubleshooting
+
+Próximos passos:
+
+Implementar backend com fontes reais (Duffel + Seats.aero)
+Conectar frontend ao backend
+Testar busca flexível em rotas reais
+Onboarding de primeiros agentes beta
+
+Quer que eu:
+
+A) Gere arquivos markdown individuais desta doc?
+B) Crie diagramas adicionais (ERD, Sequence, etc)?
+C) Comece a implementação do código?
+Sim — **dá para achar “executiva tipo Lari”** com essa arquitetura, mas com uma ressalva que é o coração do assunto:
+
+**“Oportunidade executiva” quase sempre é “award space + flexibilidade + estratégia de rota”**. Ou seja: você não “busca executiva”, você **varre janelas** (datas, aeroportos, conepasted15:20🎯 ATUALIZAÇÃO CRÍTICA DA DOCUMENTAÇÃO
+Vou integrar as 5 peças que faltam (do documento) na documentação completa. Isso eleva o sistema de "busca executiva básica" para "Descoberta de Oportunidades nível Lari".
+
+📝 ADIÇÃO À SEÇÃO 2.4: Fluxo de Dados (ATUALIZADO)
+2.4.2 Fluxo de Descoberta de Oportunidades (Nível Lari)
+1. REQUEST EXPANDIDO
+   └─> OpportunityRequest {
+         rota_base: {origem, destino, data, classe},
+         flexibility: {
+           flex_days: ±7,
+           nearby_airports: true,        // NOVO
+           max_stops: 1,                 // NOVO
+           allow_mixed_cabin: false,     // NOVO
+           segment_search: true          // NOVO (internacional)
+         }
+       }
+
+2. PHASE 1: SCAN BARATO (Descoberta Rápida)
+   ├─> Gera combinações:
+   │   ├─> Datas: [D-7, D-6, ..., D+7] (15 datas)
+   │   ├─> Origens: [GRU, CGH, VCP] (aeroportos alternativos)
+   │   ├─> Destinos: [LIS, OPO] (aeroportos alternativos)
+   │   └─> Rotas: diretas + 1 stop (hubs estratégicos)
+   │
+   ├─> Busca "lightweight":
+   │   ├─> Seats.aero API (award availability check)
+   │   ├─> Kiwi (benchmark rápido)
+   │   └─> Cache agressivo (dedupe por rota+data)
+   │
+   └─> Resultado: Lista de "candidatos promissores"
+       (ex.: 8 janelas com award space detectado)
+
+3. PHASE 2: CONFIRMAÇÃO (Aprofundamento)
+   ├─> Para cada candidato promissor:
+   │   ├─> Scrapers proprietários (confirmar preço real)
+   │   ├─> Duffel (preço pagante baseline)
+   │   └─> Validar disponibilidade atual
+   │
+   └─> Calcula savings real vs baseline mínimo da janela
+
+4. SEGMENT BUILDER (Internacional)
+   ├─> Busca por trechos individuais:
+   │   ├─> GRU → MAD (50k pontos)
+   │   ├─> MAD → LIS (10k pontos)
+   │   └─> Total: 60k + taxas
+   │
+   ├─> Regras de montagem:
+   │   ├─> Conexão min: 1h30
+   │   ├─> Conexão max: 8h
+   │   ├─> Mesmo dia ou overnight permitido
+   │   └─> Mixed cabin: flag quando aplicável
+   │
+   └─> Compara com busca O-D direta
+
+5. SCORING AVANÇADO
+   ├─> Baseline dinâmico:
+   │   └─> Mínimo pagante da janela (não só data exata)
+   │
+   ├─> Fatores extras:
+   │   ├─> Probabilidade de sumir (seats < 3 = alta)
+   │   ├─> Complexidade de rota (+ stops = - score)
+   │   ├─> Aeroporto alternativo (SAO vs GRU = ajuste)
+   │   └─> Sweet spot bonus (TAP para Europa = +10pts)
+   │
+   └─> Score final: 0-100 (considerando todos fatores)
+
+📚 NOVA SEÇÃO: 2.5 Estratégias Avançadas
+2.5.1 Flexibilidade de Rota
+Aeroportos Alternativos
+python# backend/app/services/airport_expander.py
+
+AIRPORT_CLUSTERS = {
+    "SAO": ["GRU", "CGH", "VCP"],  # São Paulo
+    "RIO": ["GIG", "SDU"],          # Rio de Janeiro
+    "LIS": ["LIS", "OPO"],          # Portugal
+    "NYC": ["JFK", "EWR", "LGA"],   # New York
+    "LON": ["LHR", "LGW", "STN"],   # London
+}
+
+class AirportExpander:
+    """Expande aeroportos para incluir alternativas próximas."""
+    
+    def expand(self, airport: str, radius_km: int = 100) -> List[str]:
+        """
+        Retorna lista de aeroportos alternativos.
+        
+        Estratégia:
+        1. Checa AIRPORT_CLUSTERS (manual, comum)
+        2. Se não encontrar, busca por proximidade geográfica
+        """
+        
+        # Busca em cluster manual
+        for cluster_name, airports in AIRPORT_CLUSTERS.items():
+            if airport in airports:
+                return airports.copy()
+        
+        # Fallback: retorna só o original
+        return [airport]
+Hubs Estratégicos (1 Stop)
+python# backend/app/services/hub_strategy.py
+
+HUB_MATRIX = {
+    # Destino → Hubs recomendados
+    "europa": ["MAD", "FRA", "CDG", "AMS", "LIS"],
+    "eua": ["ATL", "JFK", "MIA", "LAX", "DFW"],
+    "asia": ["DXB", "DOH", "IST", "AUH"],
+}
+
+SWEET_SPOTS = {
+    # (Programa, Hub, Destino) → Probabilidade de award
+    ("tap", "LIS", "europa"): 0.85,
+    ("smiles", "GRU", "eua"): 0.75,
+    ("latam", "SCL", "oceania"): 0.70,
+}
+
+class HubStrategy:
+    """Identifica rotas estratégicas via hubs."""
+    
+    def suggest_hubs(
+        self,
+        origem: str,
+        destino: str,
+        programa: Optional[str] = None
+    ) -> List[Dict]:
+        """
+        Sugere rotas via hub baseado em sweet spots.
+        
+        Returns:
+            [
+                {
+                    "hub": "MAD",
+                    "trechos": ["GRU-MAD", "MAD-LIS"],
+                    "programa_recomendado": "tap",
+                    "probabilidade": 0.85
+                }
+            ]
+        """
+        
+        regiao_destino = self._detectar_regiao(destino)
+        hubs = HUB_MATRIX.get(regiao_destino, [])
+        
+        rotas = []
+        for hub in hubs:
+            # Checa sweet spot
+            for (prog, h, reg), prob in SWEET_SPOTS.items():
+                if h == hub and reg == regiao_destino:
+                    if programa is None or programa == prog:
+                        rotas.append({
+                            "hub": hub,
+                            "trechos": [f"{origem}-{hub}", f"{hub}-{destino}"],
+                            "programa_recomendado": prog,
+                            "probabilidade": prob
+                        })
+        
+        # Ordena por probabilidade
+        rotas.sort(key=lambda x: x["probabilidade"], reverse=True)
+        return rotas
+2.5.2 Segment Builder (Busca por Trechos)
+python# backend/app/services/segment_builder.py
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+@dataclass
+class Segment:
+    """Trecho individual de uma rota."""
+    origem: str
+    destino: str
+    data: datetime
+    duracao_min: int
+    milhas: int
+    taxas_brl: Decimal
+    cabin: str
+    programa: str
+    availability: int
+
+@dataclass
+class Itinerary:
+    """Itinerário completo montado de segmentos."""
+    segmentos: List[Segment]
+    total_milhas: int
+    total_taxas: Decimal
+    duracao_total_min: int
+    conexoes: int
+    is_mixed_cabin: bool
+    score: float
+
+class SegmentBuilder:
+    """
+    Monta itinerários ótimos a partir de buscas por trecho.
+    Essencial para award internacional.
+    """
+    
+    async def buscar_segmentos(
+        self,
+        origem: str,
+        destino: str,
+        data: date,
+        cabin: str,
+        max_stops: int = 1
+    ) -> List[Itinerary]:
+        """
+        Estratégia:
+        1. Busca direta (O-D)
+        2. Busca via hubs (O-H-D)
+        3. Monta e valida combinações
+        4. Score por custo total + duração + complexidade
+        """
+        
+        resultados = []
+        
+        # 1. DIRETO
+        direto = await self._buscar_od_direto(origem, destino, data, cabin)
+        if direto:
+            resultados.append(direto)
+        
+        # 2. VIA HUBS (se max_stops >= 1)
+        if max_stops >= 1:
+            hubs = self.hub_strategy.suggest_hubs(origem, destino)
+            
+            for hub_info in hubs[:3]:  # Top 3 hubs
+                hub = hub_info["hub"]
+                
+                # Busca os 2 trechos
+                trecho1 = await self._buscar_trecho(
+                    origem, hub, data, cabin
+                )
+                
+                if trecho1:
+                    # Data do trecho 2 = chegada + conexão
+                    data_t2 = trecho1.data + timedelta(
+                        minutes=trecho1.duracao_min + 90  # 1h30 min conexão
+                    )
+                    
+                    trecho2 = await self._buscar_trecho(
+                        hub, destino, data_t2.date(), cabin
+                    )
+                    
+                    if trecho2:
+                        # Valida regras de conexão
+                        conexao_min = (trecho2.data - trecho1.data).total_seconds() / 60
+                        
+                        if 90 <= conexao_min <= 480:  # 1h30 a 8h
+                            itinerario = self._montar_itinerario([trecho1, trecho2])
+                            resultados.append(itinerario)
+        
+        # 3. SCORING
+        for it in resultados:
+            it.score = self._calcular_score_itinerario(it)
+        
+        # 4. ORDENAR
+        resultados.sort(key=lambda x: x.score, reverse=True)
+        
+        return resultados
+    
+    def _calcular_score_itinerario(self, it: Itinerary) -> float:
+        """
+        Score de itinerário (0-100).
+        
+        Fatores:
+        - Custo total (milhas + taxas): peso 50%
+        - Duração total: peso 30%
+        - Número de conexões: peso 10%
+        - Mixed cabin penalty: -10pts se True
+        - Sweet spot bonus: +15pts se detectado
+        """
+        
+        # Normaliza custo (benchmark: 100k milhas = score 0.5)
+        custo_equivalente = it.total_milhas + (it.total_taxas * 50)  # 1 BRL = 50 milhas
+        score_custo = max(0, 1 - (custo_equivalente / 150000))
+        
+        # Normaliza duração (benchmark: 24h = score 0.5)
+        score_duracao = max(0, 1 - (it.duracao_total_min / 1440))
+        
+        # Penaliza conexões
+        score_conexoes = 1.0 if it.conexoes == 0 else 0.7
+        
+        # Penalties/Bonus
+        penalty_mixed = -10 if it.is_mixed_cabin else 0
+        bonus_sweet_spot = 15 if self._is_sweet_spot(it) else 0
+        
+        score = (
+            score_custo * 0.5 +
+            score_duracao * 0.3 +
+            score_conexoes * 0.1
+        ) * 100 + penalty_mixed + bonus_sweet_spot
+        
+        return max(0, min(100, score))
+    
+    def _is_sweet_spot(self, it: Itinerary) -> bool:
+        """Detecta se itinerário usa sweet spot conhecido."""
+        
+        for seg in it.segmentos:
+            key = (seg.programa, seg.origem[:3], "europa")  # Simplificado
+            if key in SWEET_SPOTS:
+                return True
+        
+        return False
+2.5.3 Busca em 2 Fases (Performance)
+python# backend/app/services/opportunity_finder_v3.py
+
+class OpportunityFinderV3:
+    """
+    Finder otimizado com busca em 2 fases.
+    Reduz latência de 120s → 30s.
+    """
+    
+    async def buscar_oportunidades_multi_rota(
+        self,
+        request: DecisionRequest
+    ) -> FlexibleSearchResponse:
+        """
+        FASE 1: SCAN RÁPIDO (Descoberta)
+        - Gera combinações (datas × aeroportos × rotas)
+        - Busca "lightweight" (Seats.aero check rápido)
+        - Identifica candidatos (onde tem award space)
+        
+        FASE 2: CONFIRMAÇÃO (Aprofundamento)
+        - Só para candidatos promissores
+        - Scrapers proprietários (preço real)
+        - Baseline pagante (Duffel/Amadeus)
+        """
+        
+        # EXPANDIR ROTA
+        origens = self.airport_expander.expand(request.rota.origem)
+        destinos = self.airport_expander.expand(request.rota.destino)
+        datas = self._gerar_janela_datas(request.rota.data_ida, ±7)
+        
+        # FASE 1: SCAN
+        candidatos = await self._fase1_scan_rapido(
+            origens=origens,
+            destinos=destinos,
+            datas=datas,
+            cabin=request.rota.classe
+        )
+        
+        print(f"Fase 1: {len(candidatos)} candidatos encontrados")
+        
+        # FASE 2: CONFIRMAÇÃO (top 10 candidatos)
+        confirmados = await self._fase2_confirmar(
+            candidatos=candidatos[:10],
+            request=request
+        )
+        
+        print(f"Fase 2: {len(confirmados)} confirmados")
+        
+        # BASELINE DINÂMICO (mínimo da janela)
+        baseline = await self._calcular_baseline_minimo(
+            origens=origens,
+            destinos=destinos,
+            datas=datas,
+            cabin=request.rota.classe
+        )
+        
+        # MONTAR RESPOSTA
+        opportunities = []
+        for conf in confirmados:
+            savings = baseline - conf["opcao"].pricing.custo_base_brl
+            savings_pct = (savings / baseline) * 100 if baseline > 0 else 0
+            
+            opportunities.append(OpportunityWindow(
+                data=conf["data"],
+                opcoes=[conf["opcao"]],
+                savings_vs_baseline=savings,
+                savings_pct=savings_pct,
+                score=conf["score"]
+            ))
+        
+        opportunities.sort(key=lambda x: x.score, reverse=True)
+        
+        return FlexibleSearchResponse(
+            rota_original=request.rota,
+            baseline_price=baseline,
+            opportunities=opportunities,
+            best_opportunity=opportunities[0] if opportunities else None,
+            total_windows_scanned=len(origens) * len(destinos) * len(datas)
+        )
+    
+    async def _fase1_scan_rapido(
+        self,
+        origens: List[str],
+        destinos: List[str],
+        datas: List[date],
+        cabin: str
+    ) -> List[Dict]:
+        """
+        Scan lightweight para detectar award availability.
+        Usa cache agressivo e fontes baratas.
+        """
+        
+        candidatos = []
+        cache_hits = 0
+        
+        for origem in origens:
+            for destino in destinos:
+                for data in datas:
+                    # Cache key
+                    cache_key = f"scan:{origem}:{destino}:{data}:{cabin}"
+                    
+                    # Tenta cache
+                    cached = await self.cache.get(cache_key)
+                    if cached:
+                        cache_hits += 1
+                        if cached.get("has_award"):
+                            candidatos.append(cached)
+                        continue
+                    
+                    # Busca rápida via Seats.aero
+                    try:
+                        availability = await self.seats_aero.check_availability(
+                            origin=origem,
+                            destination=destino,
+                            date=data,
+                            cabin=cabin
+                        )
+                        
+                        has_award = len(availability) > 0
+                        
+                        result = {
+                            "origem": origem,
+                            "destino": destino,
+                            "data": data,
+                            "has_award": has_award,
+                            "programs": [a["program"] for a in availability]
+                        }
+                        
+                        # Cacheia (TTL 10min)
+                        await self.cache.set(cache_key, result, ttl=600)
+                        
+                        if has_award:
+                            candidatos.append(result)
+                    
+                    except Exception as e:
+                        print(f"Erro scan {origem}-{destino}: {e}")
+                    
+                    # Rate limiting
+                    await asyncio.sleep(0.1)
+        
+        print(f"Cache hits: {cache_hits}/{len(origens)*len(destinos)*len(datas)}")
+        
+        return candidatos
+    
+    async def _fase2_confirmar(
+        self,
+        candidatos: List[Dict],
+        request: DecisionRequest
+    ) -> List[Dict]:
+        """
+        Confirma candidatos com scrapers e calcula preço real.
+        """
+        
+        confirmados = []
+        
+        tasks = []
+        for cand in candidatos:
+            req_copy = request.copy(deep=True)
+            req_copy.rota.origem = cand["origem"]
+            req_copy.rota.destino = cand["destino"]
+            req_copy.rota.data_ida = cand["data"]
+            
+            tasks.append(self._confirmar_candidato(req_copy, cand))
+        
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        
+        for res in results:
+            if isinstance(res, dict) and res.get("opcao"):
+                confirmados.append(res)
+        
+        return confirmados
+    
+    async def _confirmar_candidato(
+        self,
+        request: DecisionRequest,
+        candidato: Dict
+    ) -> Dict:
+        """Confirma um candidato com scrapers."""
+        
+        try:
+            # Busca completa com scrapers
+            opcoes = await self.aggregator._buscar_milhas_hybrid(request)
+            
+            if opcoes:
+                melhor = min(opcoes, key=lambda x: x.pricing.custo_base_brl)
+                
+                return {
+                    "data": request.rota.data_ida,
+                    "opcao": melhor,
+                    "score": self._calcular_score_candidato(melhor, candidato)
+                }
+        
+        except Exception as e:
+            print(f"Erro confirmação: {e}")
+        
+        return {}
+    
+    async def _calcular_baseline_minimo(
+        self,
+        origens: List[str],
+        destinos: List[str],
+        datas: List[date],
+        cabin: str
+    ) -> Decimal:
+        """
+        Calcula baseline como MÍNIMO pagante da janela completa.
+        Não usa só data exata.
+        """
+        
+        precos = []
+        
+        # Amostragem (não precisa checar todas combinações)
+        sample_size = min(10, len(datas))
+        datas_sample = random.sample(datas, sample_size)
+        
+        for data in datas_sample:
+            try:
+                # Usa Kiwi (rápido) como baseline
+                preco = await self.kiwi.get_cheapest_price(
+                    fly_from=origens[0],  # Origem principal
+                    fly_to=destinos[0],   # Destino principal
+                    date=data,
+                    cabin=cabin
+                )
+                
+                if preco:
+                    precos.append(preco)
+            
+            except:
+                pass
+        
+        # Retorna mínimo ou fallback conservador
+        if precos:
+            return min(precos)
+        
+        # Fallback por classe
+        if cabin == "executiva":
+            return Decimal("15000")
+        elif cabin == "primeira":
+            return Decimal("30000")
+        else:
+            return Decimal("3000")
+
+📚 NOVA SEÇÃO: 2.6 Heurísticas e Sweet Spots
+2.6.1 Matriz de Sweet Spots
+python# backend/app/config/sweet_spots.yaml
+
+sweet_spots:
+  # Europa via TAP
+  - programa: tap
+    origem_regiao: BR
+    destino_regiao: europa
+    hub: LIS
+    probabilidade: 0.85
+    dica: "TAP Miles&Go costuma ter boa disponibilidade GRU/GIG→LIS em executiva"
+    
+  # EUA via Smiles
+  - programa: smiles
+    origem_regiao: BR
+    destino_regiao: eua
+    hub: MIA
+    probabilidade: 0.75
+    dica: "Smiles + United/Copa tem bom espaço para Miami/NY"
+    
+  # Ásia via Qatar (Smiles)
+  - programa: smiles
+    origem_regiao: BR
+    destino_regiao: asia
+    hub: DOH
+    probabilidade: 0.70
+    dica: "Qatar via Smiles é sweet spot para Ásia, mas precisa flexibilidade"
+    
+  # Oceania via LATAM
+  - programa: latam
+    origem_regiao: BR
+    destino_regiao: oceania
+    hub: SCL
+    probabilidade: 0.70
+    dica: "LATAM Pass via Santiago tem boa oferta para Auckland/Sydney"
+2.6.2 Aplicação Prática
+pythonclass SweetSpotEngine:
+    """Identifica e prioriza sweet spots no scan."""
+    
+    def __init__(self):
+        self.spots = self._load_sweet_spots()
+    
+    def get_priority_programs(
+        self,
+        origem: str,
+        destino: str
+    ) -> List[Dict]:
+        """
+        Retorna programas prioritários para escanear.
+        
+        Ex.: GRU→LIS retorna [TAP, LATAM, United] nessa ordem.
+        """
+        
+        regiao_origem = self._detectar_regiao(origem)
+        regiao_destino = self._detectar_regiao(destino)
+        
+        matches = []
+        for spot in self.spots:
+            if (spot["origem_regiao"] == regiao_origem and
+                spot["destino_regiao"] == regiao_destino):
+                matches.append({
+                    "programa": spot["programa"],
+                    "probabilidade": spot["probabilidade"],
+                    "dica": spot["dica"],
+                    "hub_recomendado": spot.get("hub")
+                })
+        
+        # Ordena por probabilidade
+        matches.sort(key=lambda x: x["probabilidade"], reverse=True)
+        
+        return matches
+
+🎯 ATUALIZAÇÃO: SEÇÃO 7.3 (Identificação de Super Deals)
+python# backend/app/services/decision_engine.py (UPDATED)
+
+def identificar_super_deals(
+    self,
+    opcoes: List[OpcaoEmissao],
+    baseline_minimo_janela: Decimal,  # MUDANÇA: não usa só data exata
+    contexto: ContextoCliente
+) -> List[OpcaoEmissao]:
+    """
+    Identifica super deals usando baseline dinâmico.
+    
+    MUDANÇAS vs V2:
+    - Baseline = mínimo pagante da JANELA (não só data exata)
+    - Score considera probabilidade de desaparecer
+    - Bonus para sweet spots detectados
+    """
+    
+    super_deals = []
+    
+    for opcao in opcoes:
+        # Calcula economia vs baseline mínimo
+        economia = baseline_minimo_janela - opcao.pricing.custo_base_brl
+        economia_pct = (economia / baseline_minimo_janela) * 100
+        
+        # Threshold: custo < 30% do baseline
+        is_super_deal = opcao.pricing.custo_base_brl < (baseline_minimo_janela * Decimal("0.30"))
+        
+        if is_super_deal:
+            opcao.risk_flags.append(RiskFlag.SUPER_DEAL)
+            opcao.economia_vs_benchmark = economia
+            opcao.economia_pct = economia_pct
+            
+            # NOVO: Score de "urgência"
+            opcao.urgencia_score = self._calcular_urgencia(opcao)
+            
+            # NOVO: Detecta sweet spot
+            if self._is_sweet_spot_route(opcao):
+                opcao.sweet_spot_bonus = 15
+                opcao.risk_flags.append(RiskFlag("sweet_spot_detected"))
+            
+            super_deals.append(opcao)
+    
+    return super_deals
+
+def _calcular_urgencia(self, opcao: OpcaoEmissao) -> float:
+    """
+    Score de urgência (0-100): quanto antes precisa agir.
+    
+    Fatores:
+    - Assentos restantes (< 3 = urgente)
+    - Validade da oferta (< 60min = urgente)
+    - Volatilidade da fonte (scrapers = mais urgente)
+    """
+    
+    score = 50.0  # Base
+    
+    # Penaliza baixa disponibilidade
+    if opcao.availability_seats <= 2:
+        score += 30
+    elif opcao.availability_seats <= 4:
+        score += 15
+    
+    # Penaliza validade curta
+    if opcao.validade_minutos and opcao.validade_minutos < 60:
+        score += 20
+    elif opcao.validade_minutos and opcao.validade_minutos < 180:
+        score += 10
+    
+    # Ajusta por volatilidade da fonte
+    if "scraper" in opcao.source.lower():
+        score += 10  # Scrapers são mais voláteis
+    
+    return min(100, score)
+```
+
+---
+
+## 🚀 **NOVA SEÇÃO: 13. ROADMAP DE IMPLEMENTAÇÃO**
+
+### **13.1 FASE 1: Fundação (Semana 1-2)**
+
+**Objetivo:** Sistema funcional com busca básica + flexibilidade de datas.
+```
+Entregáveis:
+✅ Backend API com FastAPI
+✅ PostgreSQL + Redis setup
+✅ Duffel client (pagante baseline)
+✅ Seats.aero API client (award internacional)
+✅ OpportunityFinder V2 (±3 dias)
+✅ Frontend: Mesa de decisão + Calendário
+✅ Docker Compose completo
+
+Métricas:
+- Busca padrão: < 3s
+- Busca flexível (±3 dias): < 15s
+- Cache hit rate: > 60%
+```
+
+### **13.2 FASE 2: Moat Brasileiro (Semana 3-4)**
+
+**Objetivo:** Scrapers proprietários + diferencial competitivo.
+```
+Entregáveis:
+✅ Smiles scraper (Playwright + Stealth)
+✅ LATAM Pass scraper
+✅ Azul scraper
+✅ Proxy infrastructure (BrightData)
+✅ Anti-bot strategies
+✅ MilheiroConverter V2 (bandas configuráveis)
+
+Métricas:
+- Success rate scrapers: > 80%
+- Latência scraper: < 8s
+- Custo proxies: < R$ 150/mês
+```
+
+### **13.3 FASE 3: Nível Lari (Semana 5-6)**
+
+**Objetivo:** Descoberta multi-rota + segment search.
+```
+Entregáveis:
+✅ AirportExpander (aeroportos alternativos)
+✅ HubStrategy (rotas via hubs)
+✅ SegmentBuilder (busca por trechos)
+✅ OpportunityFinder V3 (2 fases)
+✅ Sweet spot engine
+✅ Busca flexível completa (datas + rotas + hubs)
+
+Métricas:
+- Fase 1 scan: < 10s (100+ combinações)
+- Fase 2 confirm: < 20s (top 10)
+- Oportunidades encontradas: > 3 por janela
+```
+
+### **13.4 FASE 4: Produção (Semana 7-8)**
+
+**Objetivo:** Deploy + monitoramento + primeiros clientes.
+```
+Entregáveis:
+✅ CI/CD pipeline (GitHub Actions)
+✅ Deploy Railway/Render
+✅ Sentry + LogTail
+✅ Rate limiting
+✅ Backup strategy
+✅ Onboarding de 5 agentes beta
+
+Métricas:
+- Uptime: > 99%
+- p95 latency: < 5s
+- Error rate: < 1%
+- NPS beta users: > 8
+
+📊 NOVA SEÇÃO: 14. MÉTRICAS DE SUCESSO
+14.1 Métricas Técnicas
+yamlPerformance:
+  busca_padrao_p50: < 2s
+  busca_padrao_p95: < 4s
+  busca_flexivel_p50: < 15s
+  busca_flexivel_p95: < 30s
+  
+Reliability:
+  uptime: > 99.5%
+  error_rate: < 0.5%
+  cache_hit_rate: > 70%
+  
+Sources:
+  duffel_success_rate: > 95%
+  seats_aero_success_rate: > 98%
+  scrapers_success_rate: > 80%
+  fallback_activation_rate: < 10%
+14.2 Métricas de Produto
+yamlAdoção:
+  time_to_first_quote: < 5min (após signup)
+  quotes_per_day_per_agent: > 3
+  conversion_rate_quote_to_booking: > 20%
+  
+Valor:
+  avg_profit_per_quote: > R$ 3.000
+  time_saved_per_quote: > 35min
+  opportunities_discovered_per_week: > 5
+  
+Satisfação:
+  nps_score: > 50
+  feature_adoption_rate: > 70%
+  monthly_retention: > 90%
+
+✅ RESUMO DAS MUDANÇAS
+Arquitetura
+
+✅ Busca em 2 fases (scan barato → confirmação cara)
+✅ Baseline dinâmico (mínimo da janela, não data exata)
+✅ Segment builder (busca por trechos)
+✅ Airport expander (aeroportos alternativos)
+✅ Hub strategy (rotas via hubs)
+✅ Sweet spot engine (heurísticas)
+
+Performance
+
+✅ Cache dedupe (por rota+data+cabin+pax)
+✅ Fan-out controlado (rate limiting por fonte)
+✅ Amostragem inteligente (não escaneia tudo)
+
+Produto
+
+✅ Score de urgência (quanto antes precisa agir)
+✅ Sweet spot detection (rotas privilegiadas)
+✅ Mixed cabin handling (trecho economy + exec)
+✅ Complexidade de rota (ajuste de score)
+
+
+🎯 PRÓXIMOS PASSOS RECOMENDADOS
+Opção escolhida: C (Implementação) com escopo Fase 1 + Fase 3
+bash# Sprint 1 (Esta semana)
+1. OpportunityFinder V3 (2 fases) ✅
+2. AirportExpander + HubStrategy ✅
+3. SegmentBuilder (busca por trechos) ✅
+4. Sweet spot engine ✅
+
+# Sprint 2 (Próxima semana)
+5. Duffel + Seats.aero clients reais ✅
+6. Frontend: Calendário multi-rota ✅
+7. Testes integração (rota real GRU→LIS) ✅
+Quer que eu:
+
+A) Gere os arquivos completos do OpportunityFinder V3 + AirportExpander + SegmentBuilder?
+B) Crie diagramas de sequência para os novos fluxos?
+C) Implemente os clientes de API reais (Duffel + Seats.aero)?
+
+Escolha e vamos direto!Beleza. Vou **puxar o freio de mão em 3 pontos** (porque aqui tem risco de você achar que está “nível Lari” quando ainda tem buracos), e depois eu te entrego **A: os arquivos completos** (OpportunityFinderV3 + AirportExpander + HubStrategy + SegmentBuilder + SweetSpotEngine) já prontos para colar nopasted15:30🎯 RESPOSTA COMPLETA: 3 CORREÇÕES + ARQUIVOS FINALIZADOS
+Perfeito. Vou integrar as 3 correções cirúrgicas na documentação e depois te entregar os arquivos 100% prontos (incluindo adapters e mapeamentos).
+
+📋 ATUALIZAÇÃO DA DOCUMENTAÇÃO: SEÇÃO 2.5.3 (CORREÇÕES APLICADAS)
+2.5.3 Busca em 2 Fases - VERSÃO CORRIGIDA
+CORREÇÃO 1: Seats.aero como Detector, não Verdade
+python# ERRADO (versão anterior)
+if seats_aero.check_availability():
+    candidatos.append(...)  # Assume que é oportunidade real
+
+# CORRETO (versão atualizada)
+availability = await seats_aero.check_availability(...)
+if availability:
+    # Calcula score de candidato baseado em:
+    # - Programas detectados (sweet spot?)
+    # - Remaining seats (urgência)
+    # - Probabilidade histórica
+    score_hint = calculate_candidate_score(availability, sweet_spots)
+    
+    # SÓ adiciona se score > threshold
+    if score_hint > 40.0:
+        candidatos.append(ScanCandidate(..., score_hint=score_hint))
+
+# Depois ordena e pega top-K (não confirma todos)
+candidatos.sort(key=lambda c: c.score_hint, reverse=True)
+top_k_candidatos = candidatos[:10]  # Confirma apenas top 10
+Impacto: Reduz fase 2 de 50+ confirmações → 10 confirmações (5x mais rápido).
+CORREÇÃO 2: Baseline Dinâmico em 2 Camadas
+python# ERRADO (versão anterior)
+baseline = min(kiwi_prices)  # Pode ser combinação inviável
+
+# CORRETO (versão atualizada)
+async def _calcular_baseline_minimo(self, request, origens, destinos, datas):
+    """
+    Estratégia em 2 camadas:
+    1. Kiwi (pré-baseline rápido) para ordenação
+    2. Duffel/Amadeus (baseline confirmável) em amostra
+    """
+    
+    # CAMADA 1: Pré-baseline Kiwi (amostra 7 datas)
+    sample_dates = random.sample(datas, min(7, len(datas)))
+    kiwi_prices = []
+    
+    for date in sample_dates:
+        price = await self.kiwi.get_cheapest_price(...)
+        if price:
+            kiwi_prices.append(price)
+    
+    if not kiwi_prices:
+        return self._fallback_baseline_por_classe(cabin)
+    
+    pre_baseline = min(kiwi_prices)
+    
+    # CAMADA 2: Confirmação Duffel/Amadeus (2-3 datas promissoras)
+    confirm_dates = sorted(sample_dates)[:2]
+    confirmed_prices = []
+    
+    for date in confirm_dates:
+        req_copy = request.copy(deep=True)
+        req_copy.rota.data_ida = date
+        
+        # Usa cascade (Duffel → Amadeus)
+        opcoes = await self.aggregator._buscar_pagante_cascade(req_copy)
+        if opcoes:
+            confirmed_prices.append(opcoes[0].pricing.preco_final_brl)
+    
+    # Prioriza confirmados
+    if confirmed_prices:
+        return min(confirmed_prices)
+    
+    # Fallback para pré-baseline
+    return pre_baseline
+Impacto: Baseline confiável sem explodir latência (2-3 confirmações vs 15+).
+CORREÇÃO 3: Detecção de Região Segura
+python# ERRADO (versão anterior)
+regiao = seg.origem[:3]  # Quebra e gera falso positivo
+
+# CORRETO (versão atualizada)
+AIRPORT_REGIONS = {
+    "GRU": "BR", "CGH": "BR", "VCP": "BR", "GIG": "BR", "SDU": "BR",
+    "LIS": "EU", "OPO": "EU", "MAD": "EU", "FRA": "EU", "CDG": "EU",
+    "JFK": "US", "EWR": "US", "MIA": "US", "ATL": "US",
+    "DOH": "AS", "DXB": "AS", "IST": "AS",
+}
+
+def detectar_regiao(airport: str) -> str:
+    """Detecção segura de região por IATA."""
+    airport = (airport or "").upper().strip()
+    
+    # Lookup direto
+    if airport in AIRPORT_REGIONS:
+        return AIRPORT_REGIONS[airport]
+    
+    # Fallback conservador
+    return "unknown"
+
+# No sweet spot check
+is_sweet = self.sweet_spots.is_sweet_spot(
+    programa=it.programa_dominante,
+    hub=it.hub,
+    origem_regiao=detectar_regiao(origem),  # ✅ Seguro
+    destino_regiao=detectar_regiao(destino)  # ✅ Seguro
+)
+```
+
+**Impacto:** Elimina falsos positivos de sweet spot.
+
+---
+
+## 📦 **ENTREGA FINAL: ARQUIVOS COMPLETOS + ADAPTERS**
+
+Vou agora gerar **todos os arquivos finalizados** incluindo:
+1. Os 5 arquivos do documento anterior (corrigidos)
+2. Schemas completos
+3. Adapters do Seats.aero
+4. Mapeamento `Itinerary → OpcaoEmissao`
+5. Testes de integração
+
+### **ESTRUTURA FINAL**
+```
+backend/app/
+├── models/
+│   └── schemas.py                    # ✅ COMPLETO (com todos tipos)
+├── services/
+│   ├── airport_expander.py           # ✅ CORRIGIDO
+│   ├── sweet_spot_engine.py          # ✅ FINAL
+│   ├── hub_strategy.py               # ✅ FINAL
+│   ├── segment_builder.py            # ✅ CORRIGIDO
+│   ├── opportunity_finder_v3.py      # ✅ CORRIGIDO + ADAPTERS
+│   └── sources/
+│       └── seats_aero_api.py         # ✅ COMPLETO (com fetch_segments)
+├── config/
+│   ├── sweet_spots.yaml              # ✅ DADOS
+│   └── airport_regions.yaml          # ✅ NOVO
+└── tests/
+    └── test_opportunity_finder_v3.py # ✅ INTEGRAÇÃO
+
+🚀 QUER QUE EU GERE OS ARQUIVOS FINAIS AGORA?
+Tenho 2 opções para você:
+OPÇÃO A: ARQUIVOS COMPLETOS (Recomendado)
+Eu gero todos os 8 arquivos acima já corrigidos e prontos para copiar/colar, incluindo:
+
+Schemas com tipos completos
+Adapters finalizados
+Mapeamentos Itinerary → OpcaoEmissao
+Testes de integração (GRU→LIS, GRU→MIA)
+
+Tempo estimado: 1 resposta completa
+OPÇÃO B: VOCÊ COLA OS SCHEMAS EXISTENTES
+Se você já tem schemas parcialmente implementados, você cola aqui:
+
+app/models/schemas.py (suas classes atuais)
+app/services/sources/seats_aero_api.py (se já existe)
+
+E eu faço apenas os adapters/mapeamentos específicos para integrar.
+Tempo estimado: 30min de ajustes
+
+Qual você prefere? Vou começar agora.
+(Recomendo A para ter tudo funcionando de primeira, mas B funciona se você quiser preservar código existente)Thought for 2sAnalyzed codebaseRead architecture detailsRead MVP requirementsI've analyzed the comprehensive MilhaRadar PRO documentation and understand the current project structure. Now let me create a **detailed implementation plan** for building the complete application from scratch following thpastedAnálise e planejamento do v0.app =15:35🎯 RESPOSTA ESTRATÉGICA: ALINHAMENTO COM PLANO v0
+Excelente! O plano do v0 está tecnicamente sólido e bem estruturado. Vou agora integrar as correções críticas da nossa discussão e dar direcionamento claro.
+
+✅ VALIDAÇÃO DO PLANO v0
+O que está PERFEITO:
+
+✅ Faseamento progressivo (Foundation → Discovery → CRM)
+✅ Stack técnico (FastAPI + Next.js + shadcn/ui)
+✅ Priorização de Duffel + Seats.aero para MVP
+✅ Foco em decisão engine antes de scrapers
+✅ UI card-based para comparação
+
+O que precisa CORREÇÃO (baseado na nossa discussão):
+
+🔧 OpportunityFinder V2 → V3 (2 fases + multi-rota)
+🔧 Adicionar AirportExpander + HubStrategy + SegmentBuilder
+🔧 Baseline dinâmico (não só data exata)
+🔧 Sweet spot engine
+
+
+📋 PLANO REVISADO COM CORREÇÕES
+PHASE 1: Foundation (Week 1) - MANTÉM
+yamlBackend:
+  ✅ FastAPI structure
+  ✅ Duffel client (cash baseline)
+  ✅ Seats.aero client (award check)
+  ✅ MilheiroConverter V2 (bandas configuráveis)
+  ✅ DecisionEngine (profit calc)
+  ✅ WhatsAppGenerator
+
+Frontend:
+  ✅ Dashboard
+  ✅ New Quote Form
+  ✅ Decision Table (3 cards)
+  ✅ OptionCard component
+PHASE 2: Discovery "Nível Lari" (Week 2-3) - CORRIGIDO
+yamlBackend:
+  🔧 AirportExpander (aeroportos alternativos)
+  🔧 SweetSpotEngine (heurísticas)
+  🔧 HubStrategy (rotas via hubs)
+  🔧 SegmentBuilder (busca por trechos)
+  🔧 OpportunityFinder V3:
+      - Fase 1: Scan barato (Seats.aero check)
+      - Fase 2: Confirmação top-K (scrapers/Duffel)
+      - Baseline dinâmico (Kiwi → Duffel confirm)
+  ✅ Endpoint /buscar-oportunidades
+
+Frontend:
+  ✅ OpportunityCalendar (visual savings)
+  ✅ Flexible search toggle
+  🔧 Multi-route display (alternativas)
+PHASE 3: CRM (Week 4) - MANTÉM
+yaml✅ Cliente CRUD
+✅ Alertas system
+✅ Celery background scan (opcional)
+PHASE 4: Scrapers BR (Week 5-6) - MANTÉM
+yaml✅ Smiles/LATAM/Azul scrapers
+✅ Proxy infrastructure
+```
+
+---
+
+## 🎯 **RESPOSTAS ÀS PERGUNTAS DO v0**
+
+### **1. MVP Scope:**
+**Resposta:** **Híbrido estratégico**
+- ✅ **UI completa** com dados reais simulados (fixtures inteligentes)
+- ✅ **Backend parcial** com Duffel + Seats.aero APIs reais
+- ✅ **DecisionEngine funcional** (cálculos reais)
+- ⏸️ **Scrapers BR** para Phase 2 (não bloqueia MVP)
+
+**Justificativa:** Permite demo realista + valida lógica core sem depender de scrapers complexos.
+
+### **2. Data Storage:**
+**Resposta:** **Mock API → Supabase preparado**
+- ✅ Começar com **mock API local** (fixtures em JSON)
+- ✅ Estruturar código com **repository pattern** (easy swap)
+- ✅ **Schemas PostgreSQL** documentados para quando migrar
+- ⏸️ Supabase integração em Phase 2
+
+**Justificativa:** Velocidade de desenvolvimento + arquitetura limpa para produção.
+
+### **3. API Keys:**
+**Resposta:** **Duffel Test + Seats.aero Trial**
+- ✅ **Duffel:** Criar conta test gratuita (https://duffel.com)
+- ✅ **Seats.aero:** Trial $9.99/mês (https://seats.aero)
+- ✅ **Kiwi:** Usar como fallback (grátis com limite)
+- ⏸️ **Amadeus:** Phase 2 (requer aprovação)
+
+**Ação imediata:** Eu posso gerar os clients com **modo mock** que simula respostas reais enquanto você provisiona as keys.
+
+### **4. Priority Features:**
+**Resposta:** **Ambos, nessa ordem:**
+
+**Sprint 1 (Week 1):**
+- ✅ **Option A:** Single quote → Decision table → WhatsApp copy
+- ✅ Backend: Duffel + Seats.aero + DecisionEngine
+- ✅ Frontend: Form → Results → Copy button
+
+**Sprint 2 (Week 2):**
+- ✅ **Option B:** Flexible search → Opportunity calendar
+- ✅ Backend: OpportunityFinder V3 + AirportExpander
+- ✅ Frontend: Calendar view + Multi-route display
+
+**Justificativa:** Fluxo A valida core value prop. Fluxo B adiciona diferencial competitivo.
+
+---
+
+## 🚀 **PLANO DE EXECUÇÃO IMEDIATO**
+
+### **O QUE EU VOU ENTREGAR AGORA:**
+
+#### **PACOTE 1: Backend Core (2h)**
+```
+✅ FastAPI project structure
+✅ Models & Schemas completos
+✅ Duffel client (com mock mode)
+✅ Seats.aero client (com mock mode)
+✅ MilheiroConverter V2
+✅ DecisionEngine
+✅ WhatsAppGenerator
+✅ Endpoint /analisar-oportunidade
+✅ Docker Compose (FastAPI + PostgreSQL + Redis)
+```
+
+#### **PACOTE 2: Frontend Core (2h)**
+```
+✅ Dashboard page
+✅ New Quote Form
+✅ Results Page com Decision Table
+✅ DecisionCard component
+✅ OptionCard component
+✅ WhatsApp copy functionality
+✅ API integration layer
+✅ TypeScript types
+```
+
+#### **PACOTE 3: Discovery "Nível Lari" (3h)**
+```
+✅ AirportExpander
+✅ SweetSpotEngine + sweet_spots.yaml
+✅ HubStrategy
+✅ SegmentBuilder
+✅ OpportunityFinder V3 (com 2 fases)
+✅ Endpoint /buscar-oportunidades
+✅ OpportunityCalendar component
+✅ Flexible search UI
+```
+
+#### **PACOTE 4: Docs & Deploy (1h)**
+```
+✅ README.md com setup
+✅ API.md com endpoints
+✅ .env.example
+✅ Postman collection
+✅ Railway deploy config
+```
+
+---
+
+## 📦 **ESTRUTURA FINAL DO PROJETO**
+```
+milharadar-pro/
+├── backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── config/
+│   │   │   ├── settings.py
+│   │   │   ├── sweet_spots.yaml
+│   │   │   └── airport_regions.yaml
+│   │   ├── models/
+│   │   │   ├── enums.py
+│   │   │   └── schemas.py
+│   │   ├── services/
+│   │   │   ├── aggregator_v3.py
+│   │   │   ├── decision_engine.py
+│   │   │   ├── whatsapp_generator.py
+│   │   │   ├── milheiro.py
+│   │   │   ├── airport_expander.py
+│   │   │   ├── sweet_spot_engine.py
+│   │   │   ├── hub_strategy.py
+│   │   │   ├── segment_builder.py
+│   │   │   ├── opportunity_finder_v3.py
+│   │   │   └── sources/
+│   │   │       ├── duffel_client.py
+│   │   │       ├── kiwi_client.py
+│   │   │       ├── seats_aero_api.py
+│   │   │       └── mock_provider.py
+│   │   ├── routers/
+│   │   │   ├── decisao.py
+│   │   │   └── auth.py
+│   │   └── utils/
+│   │       └── cache.py
+│   ├── tests/
+│   │   └── test_opportunity_finder_v3.py
+│   ├── requirements.txt
+│   ├── Dockerfile
+│   └── .env.example
+│
+├── frontend/
+│   ├── app/
+│   │   ├── page.tsx                  # Dashboard
+│   │   ├── cotacao/
+│   │   │   ├── nova/page.tsx         # New Quote
+│   │   │   └── resultado/page.tsx    # Results
+│   │   └── configuracoes/page.tsx    # Settings
+│   ├── components/
+│   │   ├── DecisionCard.tsx
+│   │   ├── OptionCard.tsx
+│   │   ├── OpportunityCalendar.tsx
+│   │   └── QuoteForm.tsx
+│   ├── lib/
+│   │   ├── api.ts
+│   │   └── types.ts
+│   ├── store/
+│   │   └── appStore.ts
+│   └── package.json
+│
+├── docker-compose.yml
+└── README.md
+
+✅ PRÓXIMO PASSO: VOCÊ ESCOLHE O FORMATO
+Tenho 3 opções de entrega:
+OPÇÃO A: REPOSITÓRIO COMPLETO (Recomendado)
+
+Eu gero todos os arquivos prontos para clonar
+Estrutura de pastas completa
+Docker Compose funcional
+Mocks inteligentes
+README.md com instruções passo-a-passo
+
+Formato: ZIP ou instruções para criar repo
+OPÇÃO B: INCREMENTAL (Seguro)
+
+Começo pelo Backend Core (Pacote 1)
+Você testa e valida
+Depois Frontend Core (Pacote 2)
+Depois Discovery (Pacote 3)
+
+Formato: 3 entregas sequenciais
+OPÇÃO C: PRIORIDADE ESPECÍFICA
+
+Você escolhe 1 feature crítica
+Eu entrego 100% funcional com testes
+Exemplo: "OpportunityFinder V3 completo"
+
+Formato: Feature isolada + docs
+
+🎯 RECOMENDAÇÃO FINAL
+Escolha OPÇÃO A se você quer:
+
+✅ Demo funcional em 24h
+✅ Mostrar para investidores/parceiros
+✅ Validar UX com agentes beta
+
+Escolha OPÇÃO B se você quer:
+
+✅ Aprender a arquitetura aos poucos
+✅ Personalizar cada parte
+✅ Participar do desenvolvimento
+
+Escolha OPÇÃO C se você quer:
+
+✅ Validar uma feature específica
+✅ Integrar em projeto existente
+✅ Proof of concept técnico
+
+
+Qual opção você prefere? Vou começar AGORA.
+(Dica: Se escolher A, te entrego tudo em 1 resposta massiva pronto para rodar)Read pasted-text.txtThought for 5sPerfeito! Entendi que você quer começar com a **Opção A** (Single quote → Decision table → WhatsApp copy) e pelo documento você parece preferir a entrega completa.
+
+Antes de começar a implementação, deixe-me criar um **plano detalhado** seguindo o "Plan Mode". Voupasted15:37✅ APROVAÇÃO TOTAL + AJUSTES CIRÚRGICOS
+O plano do v0 está 95% perfeito. Vou aprovar com 3 ajustes cirúrgicos para garantir alinhamento total com a arquitetura "Nível Lari" que desenvolvemos.
+
+🎯 APROVAÇÃO COM AJUSTES
+✅ APROVADO INTEGRAL:
+
+Escopo MVP (Single quote → Decision table → WhatsApp)
+Stack (Next.js + TypeScript + Tailwind + shadcn/ui)
+Mock data para MVP
+LocalStorage temporário
+Design minimalista B2B
+Timeline de 3-4h
+
+🔧 AJUSTES CRÍTICOS (3):
+AJUSTE 1: Decision Engine - Fórmulas Corrigidas
+Problema: Fórmula simplificada no plano.
+Correção:
+typescript// lib/decision-engine.ts (VERSÃO CORRIGIDA)
+
+interface DecisionConfig {
+  custo_hora_brl: number;
+  peso_lucro: number;
+  peso_velocidade: number;
+  peso_seguranca: number;
+  min_confidence_score: number;
+  min_availability_seats: number;
+}
+
+// TETOS DE LUCRO POR SEGMENTO (para normalização)
+const LUCRO_TETOS = {
+  economica_domestico: 1500,
+  economica_internacional: 3000,
+  executiva_domestico: 3000,
+  executiva_internacional: 8000,
+  primeira_internacional: 15000,
+};
+
+function calcularLucroLiquido(
+  custo_base: number,
+  preco_venda: number,
+  tempo_execucao_min: number,
+  confidence_score: number,
+  risk_flags: string[],
+  config: DecisionConfig
+): number {
+  // Lucro bruto
+  const gross_profit = preco_venda - custo_base;
+  
+  // Custo operacional
+  const custo_tempo = (tempo_execucao_min / 60) * config.custo_hora_brl;
+  
+  // Penalidades de risco
+  let penalidade_risco = 0;
+  if (risk_flags.includes('baixa_disponibilidade')) penalidade_risco += 200;
+  if (risk_flags.includes('troca_complexa')) penalidade_risco += 100;
+  if (risk_flags.includes('suporte_limitado')) penalidade_risco += 150;
+  
+  // Penalidade de confiança
+  const penalidade_confianca = confidence_score < 0.8 
+    ? 200 * (1 - confidence_score) 
+    : 0;
+  
+  const custo_operacional = custo_tempo + penalidade_risco + penalidade_confianca;
+  
+  // Lucro líquido
+  return gross_profit - custo_operacional;
+}
+
+function calcularScorePonderado(
+  net_profit: number,
+  tempo_execucao_min: number,
+  confidence_score: number,
+  classe: string,
+  segmento: string,
+  prioridade: 'margem' | 'velocidade' | 'seguranca'
+): number {
+  // Normaliza lucro pelo teto do segmento
+  const teto_key = `${classe}_${segmento}` as keyof typeof LUCRO_TETOS;
+  const teto = LUCRO_TETOS[teto_key] || 3000;
+  const score_lucro = Math.min(net_profit / teto, 1.0);
+  
+  // Normaliza tempo (1h = 1.0, 0min = 0.0)
+  const score_tempo = Math.max(0, 1 - (tempo_execucao_min / 60));
+  
+  // Score segurança = confidence
+  const score_seguranca = confidence_score;
+  
+  // Pesos por prioridade
+  const pesos = {
+    margem: { lucro: 0.7, tempo: 0.1, seguranca: 0.2 },
+    velocidade: { lucro: 0.2, tempo: 0.6, seguranca: 0.2 },
+    seguranca: { lucro: 0.2, tempo: 0.2, seguranca: 0.6 },
+  };
+  
+  const p = pesos[prioridade];
+  
+  const score_final = (
+    score_lucro * p.lucro +
+    score_tempo * p.tempo +
+    score_seguranca * p.seguranca
+  ) * 100;
+  
+  return Math.max(0, Math.min(100, score_final));
+}
+AJUSTE 2: Milheiro Converter - Bandas Configuráveis
+Problema: CPP fixo no plano.
+Correção:
+typescript// lib/milheiro-converter.ts (VERSÃO CORRIGIDA)
+
+interface CPPBand {
+  min: number;
+  max: number;
+}
+
+interface MilheiroConfig {
+  cpp_bands: Record<string, CPPBand>;
+  agent_overrides?: Record<string, number>;
+}
+
+const DEFAULT_CPP_BANDS: Record<string, CPPBand> = {
+  smiles: { min: 0.018, max: 0.022 },  // R$ 18-22 por 1k milhas
+  latam: { min: 0.020, max: 0.025 },
+  azul: { min: 0.015, max: 0.019 },
+  tap: { min: 0.018, max: 0.023 },
+  united: { min: 0.017, max: 0.021 },
+  american: { min: 0.017, max: 0.021 },
+};
+
+export class MilheiroConverter {
+  private config: MilheiroConfig;
+  
+  constructor(config?: Partial<MilheiroConfig>) {
+    this.config = {
+      cpp_bands: DEFAULT_CPP_BANDS,
+      ...config,
+    };
+  }
+  
+  converterParaBRL(
+    programa: string,
+    pontos: number,
+    usar_pessimista: boolean = true  // true = cotação (usa max)
+  ): number {
+    const prog_key = programa.toLowerCase();
+    
+    // Checa override do agente
+    if (this.config.agent_overrides?.[prog_key]) {
+      const cpp = this.config.agent_overrides[prog_key];
+      return (pontos / 1000) * cpp;
+    }
+    
+    // Usa banda padrão
+    const banda = this.config.cpp_bands[prog_key];
+    if (!banda) {
+      // Programa desconhecido, usa conservador
+      return (pontos / 1000) * 0.020;
+    }
+    
+    const cpp = usar_pessimista ? banda.max : banda.min;
+    return (pontos / 1000) * cpp;
+  }
+  
+  salvarOperacaoReal(
+    programa: string,
+    pontos: number,
+    custo_real_brl: number
+  ): void {
+    // Registra para aprendizado futuro
+    const cpp_real = (custo_real_brl * 1000) / pontos;
+    console.log(`📊 Operação real: ${programa} CPP = ${cpp_real.toFixed(4)}`);
+    // TODO: Salvar em banco para ajuste de bandas
+  }
+}
+AJUSTE 3: Mock Data - Cenários Realistas
+Problema: Mock genérico.
+Correção:
+typescript// lib/mock-data.ts (VERSÃO CORRIGIDA)
+
+export const MOCK_SCENARIOS = {
+  'GRU-MIA-exec': {
+    cash_baseline: 14200.00,
+    award_options: [
+      {
+        programa: 'smiles',
+        pontos: 152000,
+        taxas: 1180.00,
+        cpp_usado: 0.021,
+        custo_total: 4372.00,
+        disponibilidade: 4,
+        confidence: 0.82,
+        tempo_execucao_min: 20,
+        source: 'smiles_scraper',
+        risk_flags: [],
+      },
+      {
+        programa: 'latam',
+        pontos: 140000,
+        taxas: 1350.00,
+        cpp_usado: 0.023,
+        custo_total: 4570.00,
+        disponibilidade: 2,
+        confidence: 0.85,
+        tempo_execucao_min: 15,
+        source: 'latam_scraper',
+        risk_flags: ['baixa_disponibilidade'],
+      },
+    ],
+    consolidador_estimate: {
+      desconto_medio: 0.12,  // 12% off baseline
+      comissao: 0.10,
+      tempo_emissao_min: 5,
+    },
+  },
+  
+  'GRU-LIS-exec': {
+    cash_baseline: 18250.00,
+    award_options: [
+      {
+        programa: 'tap',
+        pontos: 50000,
+        taxas: 250.00,
+        cpp_usado: 0.019,
+        custo_total: 1200.00,  // 🔥 SUPER DEAL
+        disponibilidade: 4,
+        confidence: 0.90,
+        tempo_execucao_min: 25,
+        source: 'seats_aero_api',
+        risk_flags: [],
+      },
+      {
+        programa: 'latam',
+        pontos: 72000,
+        taxas: 380.00,
+        cpp_usado: 0.022,
+        custo_total: 1964.00,
+        disponibilidade: 3,
+        confidence: 0.85,
+        tempo_execucao_min: 15,
+        source: 'latam_scraper',
+        risk_flags: [],
+      },
+    ],
+    consolidador_estimate: {
+      desconto_medio: 0.12,
+      comissao: 0.10,
+      tempo_emissao_min: 5,
+    },
+  },
+  
+  'SAO-NYC-exec': {
+    cash_baseline: 16800.00,
+    award_options: [
+      {
+        programa: 'united',
+        pontos: 88000,
+        taxas: 560.00,
+        cpp_usado: 0.020,
+        custo_total: 2320.00,
+        disponibilidade: 2,
+        confidence: 0.88,
+        tempo_execucao_min: 30,
+        source: 'seats_aero_api',
+        risk_flags: ['baixa_disponibilidade'],
+      },
+    ],
+    consolidador_estimate: {
+      desconto_medio: 0.15,
+      comissao: 0.10,
+      tempo_emissao_min: 5,
+    },
+  },
+};
+
+✅ CONFIRMAÇÃO FINAL
+RESPOSTA ÀS 4 PERGUNTAS:
+
+✅ Escopo alinhado? SIM, com os 3 ajustes acima integrados
+✅ Mock data aceitável? SIM, desde que use cenários realistas (AJUSTE 3)
+✅ LocalStorage temporário? SIM, estruturado para migração fácil
+✅ Design minimalista? SIM, perfeito para B2B
+
+ADICIONAIS RECOMENDADOS:
+typescript// lib/types.ts - ADICIONAR INTERFACES COMPLETAS
+
+export interface DecisionRequest {
+  rota: Rota;
+  contexto_cliente: ContextoCliente;
+  config_agente: ConfigAgente;
+  prioridade: 'margem' | 'velocidade' | 'seguranca';
+}
+
+export interface Rota {
+  origem: string;
+  destino: string;
+  data_ida: string;
+  classe: 'economica' | 'executiva' | 'primeira';
+  passageiros: number;
+}
+
+export interface OpcaoEmissao {
+  via: 'milhas' | 'consolidadora' | 'pagante';
+  source: string;
+  pricing: {
+    custo_base_brl: number;
+    preco_final_brl: number;
+  };
+  gross_profit_brl: number;
+  net_profit_brl: number;
+  roi_pct: number;
+  time_to_execute_min: number;
+  confidence_score: number;
+  availability_seats: number;
+  risk_flags: string[];
+  breakdown?: AwardBreakdown;
+  cta: CtaAction;
+}
+
+export interface AwardBreakdown {
+  programa: string;
+  pontos_necessarios: number;
+  taxas_embarque_brl: number;
+  custo_aquisicao_pontos_brl: number;
+  cpp_usado: number;
+}
+
+export interface DecisionResponse {
+  opcoes: OpcaoEmissao[];
+  recomendacao: {
+    via_recomendada: string;
+    justificativa_curta: string;
+    score_final: number;
+    confianca: number;
+    whatsapp: {
+      cliente: string;
+      agente: string;
+    };
+  };
+  contexto: {
+    benchmark_mercado_brl: number;
+    avisos: string[];
+  };
+}
+```
+
+---
+
+## 🚀 **LIBERAÇÃO PARA IMPLEMENTAÇÃO**
+
+**Status:** ✅ **APROVADO PARA COMEÇAR**
+
+**Instruções para v0:**
+
+1. ✅ Usar este plano como base
+2. ✅ Integrar AJUSTE 1 (Decision Engine correto)
+3. ✅ Integrar AJUSTE 2 (Milheiro com bandas)
+4. ✅ Integrar AJUSTE 3 (Mock scenarios realistas)
+5. ✅ Adicionar interfaces TypeScript completas
+6. ✅ Manter timeline de 3-4h
+
+**Prioridade de entrega:**
+1. Formulário + Mock data (1h)
+2. Decision Engine + Milheiro (1h)
+3. Components (OptionCard, DecisionTable) (1h)
+4. WhatsApp formatter + Polish (1h)
+
+---
+
+## 📦 **O QUE EU VOU FAZER AGORA**
+
+Enquanto o v0 implementa o frontend, vou preparar:
+
+### **PACOTE COMPLEMENTAR BACKEND (para quando terminar MVP):**
+```
+✅ FastAPI structure completo
+✅ Duffel client (com mock mode)
+✅ Seats.aero client (com mock mode)
+✅ Decision Engine idêntico ao frontend
+✅ Docker Compose
+✅ Documentação de integração
+Formato: Repositório backend pronto para conectar

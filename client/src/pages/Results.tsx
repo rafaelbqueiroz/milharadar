@@ -13,7 +13,15 @@ import {
   Star,
   AlertTriangle,
   ChevronDown,
-  Info
+  Info,
+  FileText,
+  Save,
+  Printer,
+  Download,
+  Shield,
+  ExternalLink,
+  CreditCard,
+  AlertOctagon
 } from "lucide-react";
 import {
   Dialog,
@@ -27,8 +35,19 @@ import {
 } from "@/components/ui/dialog";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 
 export default function ResultsPage() {
+  const { toast } = useToast();
+
+  const handleSaveQuote = () => {
+    toast({
+      title: "Cotação Salva!",
+      description: "A cotação foi salva em 'Minhas Cotações' com ID #COT-9822.",
+      duration: 3000,
+    });
+  };
+
   return (
     <AppLayout>
       <div className="space-y-6 max-w-6xl mx-auto">
@@ -66,7 +85,12 @@ export default function ResultsPage() {
               <div className="text-sm text-slate-500">Classe</div>
               <div className="font-semibold text-slate-900">Executiva</div>
             </div>
-            <Button variant="outline" size="sm">Alterar Busca</Button>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={handleSaveQuote}>
+                <Save className="mr-2 h-4 w-4" /> Salvar
+              </Button>
+              <Button variant="outline" size="sm">Alterar Busca</Button>
+            </div>
           </div>
         </div>
 
@@ -91,21 +115,39 @@ export default function ResultsPage() {
                   </p>
                   <div className="mt-4 flex gap-4">
                     <div className="bg-white dark:bg-slate-800 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
-                      <div className="text-xs text-slate-500 uppercase font-bold">Custo Total</div>
+                      <div className="text-xs text-slate-500 uppercase font-bold flex items-center gap-1">
+                        Custo Total
+                        <Info className="h-3 w-3 text-slate-400 cursor-help" />
+                      </div>
                       <div className="text-lg font-bold text-slate-900 dark:text-white">R$ 4.250</div>
+                      <div className="text-[10px] text-slate-400">120k milhas (R$ 35/milheiro)</div>
                     </div>
                     <div className="bg-white dark:bg-slate-800 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
                       <div className="text-xs text-slate-500 uppercase font-bold">Preço de Venda</div>
                       <div className="text-lg font-bold text-emerald-600">R$ 6.100</div>
+                      <div className="text-[10px] text-slate-400">Markup: 30% + Taxas</div>
                     </div>
                     <div className="bg-emerald-100 dark:bg-emerald-900 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800">
                       <div className="text-xs text-emerald-700 dark:text-emerald-300 uppercase font-bold">Lucro Líquido</div>
                       <div className="text-lg font-bold text-emerald-700 dark:text-emerald-300">R$ 1.850</div>
+                      <div className="text-[10px] text-emerald-600/80">Margem Real: 43%</div>
                     </div>
+                  </div>
+                  
+                  <div className="mt-4 flex items-center gap-4 text-xs text-slate-500">
+                     <div className="flex items-center gap-1.5 px-2 py-1 bg-slate-100 rounded-md">
+                       <Shield className="h-3.5 w-3.5 text-blue-500" />
+                       <span>Risco de Emissão: <strong>Baixo (98% Sucesso)</strong></span>
+                     </div>
+                     <div className="flex items-center gap-1.5 px-2 py-1 bg-slate-100 rounded-md">
+                       <Clock className="h-3.5 w-3.5 text-slate-500" />
+                       <span>Tempo Médio: <strong>15 min</strong></span>
+                     </div>
                   </div>
                 </div>
                 <div className="flex flex-col justify-center gap-3 min-w-[200px]">
                   <WhatsAppModal />
+                  <PDFModal />
                   <Button variant="outline" className="w-full">Ver Detalhes</Button>
                 </div>
               </div>
@@ -232,9 +274,7 @@ function ResultCard({ type, provider, price, taxes, totalCost, marketPrice, prof
 
           {/* Right: Actions */}
           <div className="p-4 bg-slate-50 dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col justify-center gap-3 min-w-[180px]">
-            <Button className="w-full">
-              Selecionar
-            </Button>
+            <IssuanceModal provider={provider} type={type} totalCost={totalCost} />
             <Button variant="outline" className="w-full text-slate-600">
               Ver Detalhes
             </Button>
@@ -242,6 +282,117 @@ function ResultCard({ type, provider, price, taxes, totalCost, marketPrice, prof
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function IssuanceModal({ provider, type, totalCost }: any) {
+  const [step, setStep] = useState(1);
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button className="w-full">
+          Selecionar
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Emissor Semi-Automático</DialogTitle>
+          <DialogDescription>
+            Siga os passos para concluir a emissão em {provider}.
+          </DialogDescription>
+        </DialogHeader>
+        
+        <div className="py-4">
+          <div className="relative mb-8">
+            <div className="absolute top-1/2 left-0 w-full h-1 bg-slate-100 -z-10"></div>
+            <div className="flex justify-between">
+              {[1, 2, 3].map((s) => (
+                <div key={s} className={cn(
+                  "w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-colors",
+                  step >= s ? "bg-primary text-white" : "bg-slate-100 text-slate-400"
+                )}>
+                  {s}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {step === 1 && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
+              <div className="bg-amber-50 border border-amber-200 p-4 rounded-lg flex gap-3">
+                <AlertOctagon className="h-5 w-5 text-amber-600 flex-shrink-0" />
+                <div className="text-sm text-amber-800">
+                  <strong>Atenção:</strong> Verifique a disponibilidade em tempo real antes de cobrar o cliente. Tarifas de milhas oscilam a cada minuto.
+                </div>
+              </div>
+              <div className="space-y-2">
+                <h4 className="font-semibold text-slate-900">Resumo da Emissão</h4>
+                <ul className="text-sm text-slate-600 space-y-1">
+                  <li className="flex justify-between"><span>Método:</span> <span className="font-medium">{type}</span></li>
+                  <li className="flex justify-between"><span>Provedor:</span> <span className="font-medium">{provider}</span></li>
+                  <li className="flex justify-between"><span>Custo Estimado:</span> <span className="font-medium">{totalCost}</span></li>
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
+              <div className="text-center py-4">
+                <ExternalLink className="h-12 w-12 text-primary mx-auto mb-3" />
+                <h3 className="font-bold text-lg">Redirecionando para {provider}</h3>
+                <p className="text-sm text-slate-500 max-w-xs mx-auto mt-1">
+                  Já preenchemos os dados da busca para você. Finalize o pagamento no site da companhia.
+                </p>
+              </div>
+              <Button variant="outline" className="w-full gap-2 border-primary/20 bg-primary/5 text-primary hover:bg-primary/10">
+                <Copy className="h-4 w-4" /> Copiar Dados do Passageiro
+              </Button>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4 animate-in fade-in slide-in-from-right-4">
+              <div className="text-center py-4">
+                <Check className="h-12 w-12 text-emerald-500 mx-auto mb-3" />
+                <h3 className="font-bold text-lg">Emissão Concluída?</h3>
+                <p className="text-sm text-slate-500 max-w-xs mx-auto mt-1">
+                  Registre o localizador para acompanhar no CRM e gerar o voucher do cliente.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <label className="text-xs font-bold uppercase text-slate-500">Código Localizador (PNR)</label>
+                <input type="text" placeholder="Ex: XJ9K2L" className="w-full border rounded-md p-2 font-mono uppercase text-center text-lg tracking-widest" />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <div className="flex w-full justify-between">
+            <Button 
+              variant="ghost" 
+              onClick={() => setStep(Math.max(1, step - 1))}
+              disabled={step === 1}
+            >
+              Voltar
+            </Button>
+            {step < 3 ? (
+              <Button onClick={() => setStep(step + 1)}>
+                Próximo Passo
+              </Button>
+            ) : (
+              <DialogClose asChild>
+                <Button className="bg-emerald-600 hover:bg-emerald-700">
+                  Confirmar Emissão
+                </Button>
+              </DialogClose>
+            )}
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -285,6 +436,67 @@ function WhatsAppModal() {
             ) : (
               <>
                 <Copy className="mr-2 h-4 w-4" /> Copiar
+              </>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PDFModal() {
+  const [generating, setGenerating] = useState(false);
+
+  const handleGenerate = () => {
+    setGenerating(true);
+    setTimeout(() => setGenerating(false), 2000);
+  };
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" className="w-full text-slate-600 border-slate-300">
+          <FileText className="mr-2 h-4 w-4" />
+          Gerar PDF
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Gerar Orçamento PDF</DialogTitle>
+          <DialogDescription>
+            Crie um arquivo PDF profissional para enviar ao cliente.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-4">
+          <div className="flex items-center space-x-2 border p-3 rounded-lg cursor-pointer hover:bg-slate-50 border-primary/30 bg-primary/5">
+            <div className="h-10 w-10 bg-white rounded flex items-center justify-center text-primary border border-primary/20">
+              <FileText className="h-6 w-6" />
+            </div>
+            <div className="flex-1">
+              <div className="flex items-center justify-between">
+                <p className="font-medium text-slate-900">Proposta Executiva Premium.pdf</p>
+                <Badge variant="secondary" className="text-[10px] bg-primary/10 text-primary">Whitelabel (PRO)</Badge>
+              </div>
+              <p className="text-xs text-slate-500">Com sua logomarca, sem marca d'água MilhaRadar.</p>
+            </div>
+          </div>
+          
+          <div className="flex items-center space-x-2 border p-3 rounded-lg cursor-pointer hover:bg-slate-50 opacity-60">
+            <div className="h-10 w-10 bg-slate-100 rounded flex items-center justify-center text-slate-400">
+              <FileText className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="font-medium text-slate-900">Versão Simplificada</p>
+              <p className="text-xs text-slate-500">Apenas texto e valores básicos.</p>
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button onClick={handleGenerate} disabled={generating} className="w-full">
+            {generating ? "Gerando..." : (
+              <>
+                <Download className="mr-2 h-4 w-4" /> Baixar PDF
               </>
             )}
           </Button>

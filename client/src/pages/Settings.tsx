@@ -35,10 +35,11 @@ export default function SettingsPage() {
         </div>
 
         <Tabs defaultValue="general" className="w-full">
-          <TabsList className="grid w-full grid-cols-4 lg:w-[600px]">
+          <TabsList className="grid w-full grid-cols-5 lg:w-[750px]">
             <TabsTrigger value="general">Geral</TabsTrigger>
             <TabsTrigger value="pricing">Precificação</TabsTrigger>
             <TabsTrigger value="integrations">Integrações</TabsTrigger>
+            <TabsTrigger value="subscription">Assinatura</TabsTrigger>
             <TabsTrigger value="notifications">Notificações</TabsTrigger>
           </TabsList>
 
@@ -151,6 +152,57 @@ export default function SettingsPage() {
                 </Button>
               </CardFooter>
             </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Custo do Milheiro (CPM)</CardTitle>
+                <CardDescription>
+                  Defina o custo médio de aquisição de 1.000 milhas para cálculo de lucro.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-orange-500"></span>
+                      Smiles (GOL)
+                    </Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
+                      <Input className="pl-9" defaultValue="14.50" />
+                    </div>
+                    <p className="text-[10px] text-slate-500">Médio mercado: R$ 15,20</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-red-600"></span>
+                      LATAM Pass
+                    </Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
+                      <Input className="pl-9" defaultValue="23.00" />
+                    </div>
+                    <p className="text-[10px] text-slate-500">Médio mercado: R$ 24,50</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-blue-500"></span>
+                      TudoAzul
+                    </Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
+                      <Input className="pl-9" defaultValue="16.80" />
+                    </div>
+                    <p className="text-[10px] text-slate-500">Médio mercado: R$ 17,90</p>
+                  </div>
+                </div>
+              </CardContent>
+              <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
+                <Button variant="outline">
+                  <Save className="mr-2 h-4 w-4" /> Salvar CPM
+                </Button>
+              </CardFooter>
+            </Card>
           </TabsContent>
 
           {/* INTEGRATIONS SETTINGS */}
@@ -181,6 +233,75 @@ export default function SettingsPage() {
                 description="API NDC conectada. Acesso a 300+ companhias aéreas."
               />
             </div>
+          </TabsContent>
+
+          {/* SUBSCRIPTION SETTINGS */}
+          <TabsContent value="subscription" className="mt-6 space-y-6">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle>Plano Atual</CardTitle>
+                    <CardDescription>Gerencie sua assinatura e faturamento.</CardDescription>
+                  </div>
+                  <Badge className="bg-primary/10 text-primary border-primary/20 text-sm px-3 py-1">PRO</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <div className="bg-slate-50 dark:bg-slate-900 p-4 rounded-lg border border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="h-10 w-10 bg-primary/10 rounded-lg flex items-center justify-center text-primary font-bold">
+                      <CreditCard className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="font-bold text-slate-900 dark:text-white">MilhaRadar PRO</p>
+                      <p className="text-sm text-slate-500">R$ 297,00 / mês</p>
+                    </div>
+                  </div>
+                  <Button variant="outline" size="sm">Gerenciar Pagamento</Button>
+                </div>
+                
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-slate-500 uppercase">Buscas Mensais</span>
+                    <p className="text-2xl font-bold text-slate-900 dark:text-white">1.250 <span className="text-sm font-normal text-slate-400">/ Ilimitado</span></p>
+                    <div className="w-full h-1.5 bg-slate-100 rounded-full mt-1"><div className="h-full bg-emerald-500 w-[20%] rounded-full"></div></div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-slate-500 uppercase">Alertas Ativos</span>
+                    <p className="text-2xl font-bold text-slate-900 dark:text-white">12 <span className="text-sm font-normal text-slate-400">/ 50</span></p>
+                    <div className="w-full h-1.5 bg-slate-100 rounded-full mt-1"><div className="h-full bg-blue-500 w-[24%] rounded-full"></div></div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-xs font-bold text-slate-500 uppercase">Clientes CRM</span>
+                    <p className="text-2xl font-bold text-slate-900 dark:text-white">58 <span className="text-sm font-normal text-slate-400">/ 100</span></p>
+                    <div className="w-full h-1.5 bg-slate-100 rounded-full mt-1"><div className="h-full bg-purple-500 w-[58%] rounded-full"></div></div>
+                  </div>
+                </div>
+
+                <div className="border-t pt-4">
+                   <h4 className="text-sm font-bold text-slate-900 mb-3">Planos Disponíveis</h4>
+                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="border rounded-lg p-4 opacity-60">
+                         <div className="font-bold text-slate-700">Starter</div>
+                         <div className="text-sm text-slate-500">R$ 147/mês</div>
+                         <Button variant="ghost" size="sm" className="w-full mt-2" disabled>Downgrade</Button>
+                      </div>
+                      <div className="border-2 border-primary rounded-lg p-4 bg-primary/5 relative">
+                         <div className="absolute -top-2 left-1/2 -translate-x-1/2 bg-primary text-white text-[10px] px-2 py-0.5 rounded-full">Seu Plano</div>
+                         <div className="font-bold text-primary">PRO</div>
+                         <div className="text-sm text-slate-500">R$ 297/mês</div>
+                         <Button size="sm" className="w-full mt-2" disabled>Atual</Button>
+                      </div>
+                      <div className="border rounded-lg p-4 hover:border-slate-300 transition-colors">
+                         <div className="font-bold text-slate-900">Enterprise</div>
+                         <div className="text-sm text-slate-500">R$ 697/mês</div>
+                         <Button variant="outline" size="sm" className="w-full mt-2">Upgrade</Button>
+                      </div>
+                   </div>
+                </div>
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* NOTIFICATIONS SETTINGS */}

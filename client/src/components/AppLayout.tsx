@@ -10,7 +10,8 @@ import {
   LogOut,
   Menu,
   X,
-  Search
+  Search,
+  FileText
 } from "lucide-react";
 import logoUrl from "@assets/generated_images/minimalist_radar_plane_logo_icon.png";
 
@@ -26,8 +27,7 @@ const SidebarItem = ({
   active?: boolean 
 }) => {
   return (
-    <Link href={href}>
-      <a className={cn(
+    <Link href={href} className={cn(
         "flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200 group",
         active 
           ? "bg-primary text-white shadow-lg shadow-primary/20" 
@@ -35,13 +35,12 @@ const SidebarItem = ({
       )}>
         <Icon className={cn("h-5 w-5", active ? "text-white" : "text-slate-400 group-hover:text-white")} />
         {label}
-      </a>
     </Link>
   );
 };
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const sidebarContent = (
@@ -70,6 +69,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           label="Nova Cotação" 
           href="/search" 
           active={location === "/search" || location.startsWith("/results")} 
+        />
+        <SidebarItem 
+          icon={FileText} 
+          label="Minhas Cotações" 
+          href="/quotations" 
+          active={location === "/quotations"} 
         />
         
         <div className="px-3 mt-8 mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -100,10 +105,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
 
       <div className="p-4 border-t border-slate-800">
-        <button className="flex items-center gap-3 w-full px-4 py-3 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors text-sm font-medium">
-          <LogOut className="h-5 w-5" />
-          Sair
-        </button>
+        <Link href="/login">
+          <button className="flex items-center gap-3 w-full px-4 py-3 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors text-sm font-medium">
+            <LogOut className="h-5 w-5" />
+            Sair
+          </button>
+        </Link>
       </div>
     </div>
   );
