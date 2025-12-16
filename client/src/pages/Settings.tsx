@@ -8,20 +8,105 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { 
-  Building, 
   CreditCard, 
   Globe, 
-  Bell, 
-  Shield, 
   Save, 
   Upload,
   CheckCircle2,
   AlertCircle
 } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import { useToast } from "@/hooks/use-toast";
+
+interface AgencySettings {
+  id: number;
+  agencyName: string;
+  whatsapp: string;
+  email: string;
+  website: string | null;
+  markupPercent: string;
+  serviceFee: string;
+  dollarBuffer: string;
+  smilesCpm: string;
+  latamCpm: string;
+  tudoazulCpm: string;
+}
 
 export default function SettingsPage() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
+  const { data: settings } = useQuery<AgencySettings>({
+    queryKey: ["/api/settings"],
+  });
+
+  const [generalForm, setGeneralForm] = useState({
+    agencyName: "",
+    whatsapp: "",
+    email: "",
+    website: "",
+  });
+
+  const [pricingForm, setPricingForm] = useState({
+    markupPercent: "",
+    serviceFee: "",
+    dollarBuffer: "",
+    smilesCpm: "",
+    latamCpm: "",
+    tudoazulCpm: "",
+  });
+
+  useEffect(() => {
+    if (settings) {
+      setGeneralForm({
+        agencyName: settings.agencyName,
+        whatsapp: settings.whatsapp,
+        email: settings.email,
+        website: settings.website || "",
+      });
+      setPricingForm({
+        markupPercent: settings.markupPercent,
+        serviceFee: settings.serviceFee,
+        dollarBuffer: settings.dollarBuffer,
+        smilesCpm: settings.smilesCpm,
+        latamCpm: settings.latamCpm,
+        tudoazulCpm: settings.tudoazulCpm,
+      });
+    }
+  }, [settings]);
+
+  const updateSettingsMutation = useMutation({
+    mutationFn: async (data: Partial<AgencySettings>) => {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error("Failed to update settings");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/settings"] });
+      toast({
+        title: "Configurações atualizadas!",
+        description: "As alterações foram salvas com sucesso.",
+      });
+    },
+  });
+
+  const handleGeneralSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateSettingsMutation.mutate(generalForm);
+  };
+
+  const handlePricingSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateSettingsMutation.mutate(pricingForm);
+  };
+
   return (
     <AppLayout>
       <div className="space-y-8 max-w-4xl mx-auto">
@@ -45,164 +130,233 @@ export default function SettingsPage() {
 
           {/* GENERAL SETTINGS */}
           <TabsContent value="general" className="mt-6 space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Perfil da Agência</CardTitle>
-                <CardDescription>
-                  Essas informações aparecerão nos orçamentos (PDF/WhatsApp) enviados aos clientes.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="flex items-center gap-6">
-                  <Avatar className="h-24 w-24 border-2 border-slate-100">
-                    <AvatarFallback className="bg-slate-100 text-slate-400 text-2xl font-bold">LG</AvatarFallback>
-                  </Avatar>
-                  <div className="space-y-2">
-                    <Button variant="outline" size="sm">
-                      <Upload className="mr-2 h-4 w-4" /> Alterar Logo
-                    </Button>
-                    <p className="text-xs text-slate-500">
-                      Recomendado: 400x400px, PNG transparente.
-                    </p>
+            <form onSubmit={handleGeneralSubmit}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Perfil da Agência</CardTitle>
+                  <CardDescription>
+                    Essas informações aparecerão nos orçamentos (PDF/WhatsApp) enviados aos clientes.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="flex items-center gap-6">
+                    <Avatar className="h-24 w-24 border-2 border-slate-100">
+                      <AvatarFallback className="bg-slate-100 text-slate-400 text-2xl font-bold">
+                        {generalForm.agencyName.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'LG'}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="space-y-2">
+                      <Button variant="outline" size="sm" type="button">
+                        <Upload className="mr-2 h-4 w-4" /> Alterar Logo
+                      </Button>
+                      <p className="text-xs text-slate-500">
+                        Recomendado: 400x400px, PNG transparente.
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <Label>Nome da Agência</Label>
-                    <Input defaultValue="Milhas & Viagens Exclusivas" />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-2">
+                      <Label>Nome da Agência</Label>
+                      <Input
+                        data-testid="input-agency-name"
+                        value={generalForm.agencyName}
+                        onChange={(e) => setGeneralForm({ ...generalForm, agencyName: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>WhatsApp de Contato</Label>
+                      <Input
+                        data-testid="input-whatsapp"
+                        value={generalForm.whatsapp}
+                        onChange={(e) => setGeneralForm({ ...generalForm, whatsapp: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Email de Suporte</Label>
+                      <Input
+                        data-testid="input-email"
+                        type="email"
+                        value={generalForm.email}
+                        onChange={(e) => setGeneralForm({ ...generalForm, email: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Website (Opcional)</Label>
+                      <Input
+                        data-testid="input-website"
+                        value={generalForm.website}
+                        onChange={(e) => setGeneralForm({ ...generalForm, website: e.target.value })}
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-2">
-                    <Label>WhatsApp de Contato</Label>
-                    <Input defaultValue="+55 11 99999-9999" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Email de Suporte</Label>
-                    <Input defaultValue="contato@milhaseviagens.com.br" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Website (Opcional)</Label>
-                    <Input defaultValue="www.milhaseviagens.com.br" />
-                  </div>
-                </div>
-              </CardContent>
-              <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
-                <Button>
-                  <Save className="mr-2 h-4 w-4" /> Salvar Alterações
-                </Button>
-              </CardFooter>
-            </Card>
+                </CardContent>
+                <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
+                  <Button type="submit" data-testid="button-save-general" disabled={updateSettingsMutation.isPending}>
+                    <Save className="mr-2 h-4 w-4" /> 
+                    {updateSettingsMutation.isPending ? "Salvando..." : "Salvar Alterações"}
+                  </Button>
+                </CardFooter>
+              </Card>
+            </form>
           </TabsContent>
 
           {/* PRICING SETTINGS */}
           <TabsContent value="pricing" className="mt-6 space-y-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Regras de Precificação</CardTitle>
-                <CardDescription>
-                  Defina como o sistema calcula o preço final para o cliente.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="space-y-0.5">
-                      <Label className="text-base">Markup Padrão (%)</Label>
-                      <p className="text-sm text-slate-500">
-                        Margem de lucro aplicada sobre o custo da emissão (milhas ou dinheiro).
-                      </p>
+            <form onSubmit={handlePricingSubmit}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Regras de Precificação</CardTitle>
+                  <CardDescription>
+                    Defina como o sistema calcula o preço final para o cliente.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <Label className="text-base">Markup Padrão (%)</Label>
+                        <p className="text-sm text-slate-500">
+                          Margem de lucro aplicada sobre o custo da emissão (milhas ou dinheiro).
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          data-testid="input-markup"
+                          type="number"
+                          step="0.01"
+                          className="w-24 text-right"
+                          value={pricingForm.markupPercent}
+                          onChange={(e) => setPricingForm({ ...pricingForm, markupPercent: e.target.value })}
+                        />
+                        <span className="text-slate-500 font-medium">%</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Input type="number" className="w-24 text-right" defaultValue="30" />
-                      <span className="text-slate-500 font-medium">%</span>
+                    <Separator />
+                    <div className="flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <Label className="text-base">Taxa de Serviço Fixa (R$)</Label>
+                        <p className="text-sm text-slate-500">
+                          Valor fixo adicionado a cada emissão, independente do valor.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-500 font-medium">R$</span>
+                        <Input
+                          data-testid="input-service-fee"
+                          type="number"
+                          step="0.01"
+                          className="w-24 text-right"
+                          value={pricingForm.serviceFee}
+                          onChange={(e) => setPricingForm({ ...pricingForm, serviceFee: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <Separator />
+                    <div className="flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <Label className="text-base">Cotação Dólar (Buffer)</Label>
+                        <p className="text-sm text-slate-500">
+                          Margem de segurança adicionada à cotação oficial do dólar.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-500 font-medium">+</span>
+                        <Input
+                          data-testid="input-dollar-buffer"
+                          type="number"
+                          step="0.01"
+                          className="w-24 text-right"
+                          value={pricingForm.dollarBuffer}
+                          onChange={(e) => setPricingForm({ ...pricingForm, dollarBuffer: e.target.value })}
+                        />
+                        <span className="text-slate-500 font-medium">R$</span>
+                      </div>
                     </div>
                   </div>
-                  <Separator />
-                  <div className="flex items-center justify-between">
-                    <div className="space-y-0.5">
-                      <Label className="text-base">Taxa de Serviço Fixa (R$)</Label>
-                      <p className="text-sm text-slate-500">
-                        Valor fixo adicionado a cada emissão, independente do valor.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-500 font-medium">R$</span>
-                      <Input type="number" className="w-24 text-right" defaultValue="150" />
-                    </div>
-                  </div>
-                  <Separator />
-                  <div className="flex items-center justify-between">
-                    <div className="space-y-0.5">
-                      <Label className="text-base">Cotação Dólar (Buffer)</Label>
-                      <p className="text-sm text-slate-500">
-                        Margem de segurança adicionada à cotação oficial do dólar.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-500 font-medium">+</span>
-                      <Input type="number" className="w-24 text-right" defaultValue="0.15" />
-                      <span className="text-slate-500 font-medium">R$</span>
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-              <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
-                <Button>
-                  <Save className="mr-2 h-4 w-4" /> Atualizar Regras
-                </Button>
-              </CardFooter>
-            </Card>
+                </CardContent>
+                <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
+                  <Button type="submit" data-testid="button-save-pricing" disabled={updateSettingsMutation.isPending}>
+                    <Save className="mr-2 h-4 w-4" /> 
+                    {updateSettingsMutation.isPending ? "Atualizando..." : "Atualizar Regras"}
+                  </Button>
+                </CardFooter>
+              </Card>
+            </form>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Custo do Milheiro (CPM)</CardTitle>
-                <CardDescription>
-                  Defina o custo médio de aquisição de 1.000 milhas para cálculo de lucro.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-orange-500"></span>
-                      Smiles (GOL)
-                    </Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
-                      <Input className="pl-9" defaultValue="14.50" />
+            <form onSubmit={handlePricingSubmit}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Custo do Milheiro (CPM)</CardTitle>
+                  <CardDescription>
+                    Defina o custo médio de aquisição de 1.000 milhas para cálculo de lucro.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="space-y-2">
+                      <Label className="flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-orange-500"></span>
+                        Smiles (GOL)
+                      </Label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
+                        <Input
+                          data-testid="input-smiles-cpm"
+                          className="pl-9"
+                          type="number"
+                          step="0.01"
+                          value={pricingForm.smilesCpm}
+                          onChange={(e) => setPricingForm({ ...pricingForm, smilesCpm: e.target.value })}
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-500">Médio mercado: R$ 15,20</p>
                     </div>
-                    <p className="text-[10px] text-slate-500">Médio mercado: R$ 15,20</p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-red-600"></span>
-                      LATAM Pass
-                    </Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
-                      <Input className="pl-9" defaultValue="23.00" />
+                    <div className="space-y-2">
+                      <Label className="flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-red-600"></span>
+                        LATAM Pass
+                      </Label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
+                        <Input
+                          data-testid="input-latam-cpm"
+                          className="pl-9"
+                          type="number"
+                          step="0.01"
+                          value={pricingForm.latamCpm}
+                          onChange={(e) => setPricingForm({ ...pricingForm, latamCpm: e.target.value })}
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-500">Médio mercado: R$ 24,50</p>
                     </div>
-                    <p className="text-[10px] text-slate-500">Médio mercado: R$ 24,50</p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-blue-500"></span>
-                      TudoAzul
-                    </Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
-                      <Input className="pl-9" defaultValue="16.80" />
+                    <div className="space-y-2">
+                      <Label className="flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-blue-500"></span>
+                        TudoAzul
+                      </Label>
+                      <div className="relative">
+                        <span className="absolute left-3 top-2.5 text-slate-500 font-medium">R$</span>
+                        <Input
+                          data-testid="input-tudoazul-cpm"
+                          className="pl-9"
+                          type="number"
+                          step="0.01"
+                          value={pricingForm.tudoazulCpm}
+                          onChange={(e) => setPricingForm({ ...pricingForm, tudoazulCpm: e.target.value })}
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-500">Médio mercado: R$ 17,90</p>
                     </div>
-                    <p className="text-[10px] text-slate-500">Médio mercado: R$ 17,90</p>
                   </div>
-                </div>
-              </CardContent>
-              <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
-                <Button variant="outline">
-                  <Save className="mr-2 h-4 w-4" /> Salvar CPM
-                </Button>
-              </CardFooter>
-            </Card>
+                </CardContent>
+                <CardFooter className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 flex justify-end p-4">
+                  <Button type="submit" data-testid="button-save-cpm" disabled={updateSettingsMutation.isPending}>
+                    <Save className="mr-2 h-4 w-4" /> Salvar CPM
+                  </Button>
+                </CardFooter>
+              </Card>
+            </form>
           </TabsContent>
 
           {/* INTEGRATIONS SETTINGS */}

@@ -1,16 +1,14 @@
 import AppLayout from "@/components/AppLayout";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { 
-  FileText, 
   Search, 
   Filter, 
   MoreHorizontal, 
   Clock, 
-  CheckCircle2, 
-  AlertCircle,
+  CheckCircle2,
   Download,
   Send
 } from "lucide-react";
@@ -22,55 +20,40 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cn } from "@/lib/utils";
+import { useQuery } from "@tanstack/react-query";
+
+interface Quotation {
+  id: number;
+  quotationId: string;
+  clientName: string;
+  route: string;
+  dates: string;
+  pax: string;
+  price: string;
+  profit: string;
+  status: string;
+  createdAt: string;
+}
 
 export default function QuotationsPage() {
-  const quotations = [
-    {
-      id: "COT-9821",
-      client: "Roberto Almeida",
-      route: "GRU ✈️ MIA",
-      dates: "15-22 Out",
-      pax: "2 Adultos",
-      price: "R$ 6.100",
-      profit: "R$ 1.850",
-      status: "pending",
-      created: "Hoje, 09:30",
-    },
-    {
-      id: "COT-9820",
-      client: "Fernanda Costa",
-      route: "GIG ✈️ LIS",
-      dates: "02-15 Nov",
-      pax: "1 Adulto",
-      price: "R$ 3.450",
-      profit: "R$ 610",
-      status: "approved",
-      created: "Ontem, 16:45",
-    },
-    {
-      id: "COT-9819",
-      client: "Tech Solutions Ltda",
-      route: "GRU ✈️ SFO",
-      dates: "10-20 Jan",
-      pax: "3 Executiva",
-      price: "R$ 28.900",
-      profit: "R$ 5.200",
-      status: "expired",
-      created: "14/12/2024",
-    },
-    {
-      id: "COT-9818",
-      client: "Mariana Silva",
-      route: "VCP ✈️ MCO",
-      dates: "20-30 Dez",
-      pax: "2 Ad, 2 Cr",
-      price: "R$ 12.400",
-      profit: "R$ 2.100",
-      status: "pending",
-      created: "14/12/2024",
-    },
-  ];
+  const { data: quotations = [], isLoading } = useQuery<Quotation[]>({
+    queryKey: ["/api/quotations"],
+  });
+
+  const formatDate = (dateString: string) => {
+    const date = new Date(dateString);
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+
+    if (date.toDateString() === today.toDateString()) {
+      return `Hoje, ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    } else if (date.toDateString() === yesterday.toDateString()) {
+      return `Ontem, ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    } else {
+      return date.toLocaleDateString('pt-BR');
+    }
+  };
 
   return (
     <AppLayout>
@@ -85,7 +68,7 @@ export default function QuotationsPage() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline">
+            <Button variant="outline" data-testid="button-export">
               <Download className="mr-2 h-4 w-4" /> Exportar Relatório
             </Button>
           </div>
@@ -98,66 +81,74 @@ export default function QuotationsPage() {
               <div className="flex items-center gap-2">
                 <div className="relative w-64">
                   <Search className="absolute left-2 top-2.5 h-4 w-4 text-slate-400" />
-                  <Input placeholder="Buscar por ID, cliente..." className="pl-8" />
+                  <Input placeholder="Buscar por ID, cliente..." className="pl-8" data-testid="input-search-quotations" />
                 </div>
-                <Button variant="outline" size="icon">
+                <Button variant="outline" size="icon" data-testid="button-filter">
                   <Filter className="h-4 w-4" />
                 </Button>
               </div>
             </div>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>ID</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Rota / Detalhes</TableHead>
-                  <TableHead>Valor Venda</TableHead>
-                  <TableHead>Lucro Est.</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Criado em</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {quotations.map((quote) => (
-                  <TableRow key={quote.id} className="group hover:bg-slate-50">
-                    <TableCell className="font-mono text-xs font-medium text-slate-500">
-                      {quote.id}
-                    </TableCell>
-                    <TableCell className="font-medium text-slate-900">
-                      {quote.client}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-slate-700">{quote.route}</span>
-                        <span className="text-xs text-slate-500">{quote.dates} • {quote.pax}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-medium text-slate-900">{quote.price}</TableCell>
-                    <TableCell className="text-emerald-600 font-medium">{quote.profit}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={quote.status} />
-                    </TableCell>
-                    <TableCell className="text-slate-500 text-sm">{quote.created}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-blue-600" title="Ver PDF">
-                          <FileText className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-green-600" title="Reenviar">
-                          <Send className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500">
-                          <MoreHorizontal className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
+            {isLoading ? (
+              <div className="text-center py-8 text-slate-500">Carregando...</div>
+            ) : quotations.length === 0 ? (
+              <div className="text-center py-8 text-slate-500">
+                Nenhuma cotação encontrada. Crie sua primeira cotação!
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>ID</TableHead>
+                    <TableHead>Cliente</TableHead>
+                    <TableHead>Rota / Detalhes</TableHead>
+                    <TableHead>Valor Venda</TableHead>
+                    <TableHead>Lucro Est.</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Criado em</TableHead>
+                    <TableHead className="text-right">Ações</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {quotations.map((quote) => (
+                    <TableRow key={quote.id} className="group hover:bg-slate-50" data-testid={`row-quotation-${quote.id}`}>
+                      <TableCell className="font-mono text-xs font-medium text-slate-500" data-testid={`text-quotation-id-${quote.id}`}>
+                        {quote.quotationId}
+                      </TableCell>
+                      <TableCell className="font-medium text-slate-900">
+                        {quote.clientName}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-slate-700">{quote.route}</span>
+                          <span className="text-xs text-slate-500">{quote.dates} • {quote.pax}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-medium text-slate-900">{quote.price}</TableCell>
+                      <TableCell className="text-emerald-600 font-medium">{quote.profit}</TableCell>
+                      <TableCell>
+                        <StatusBadge status={quote.status} />
+                      </TableCell>
+                      <TableCell className="text-slate-500 text-sm">{formatDate(quote.createdAt)}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-blue-600" title="Ver PDF" data-testid={`button-pdf-${quote.id}`}>
+                            <Download className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-green-600" title="Reenviar" data-testid={`button-resend-${quote.id}`}>
+                            <Send className="h-4 w-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500" data-testid={`button-more-${quote.id}`}>
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -1,45 +1,109 @@
 import AppLayout from "@/components/AppLayout";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { 
   Bell, 
   Plus, 
-  Plane, 
   Trash2, 
   Edit,
-  DollarSign,
   TrendingDown
 } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { useToast } from "@/hooks/use-toast";
+
+interface Alert {
+  id: number;
+  route: string;
+  target: string;
+  status: boolean;
+  hits: number;
+  lastHit: string | null;
+}
 
 export default function AlertsPage() {
-  const alerts = [
-    {
-      id: 1,
-      route: "GRU ✈️ MIA",
-      target: "Executiva < R$ 5.000",
-      status: true,
-      hits: 3,
-      lastHit: "Hoje, 09:30",
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [formData, setFormData] = useState({
+    route: "",
+    target: "",
+    status: true,
+  });
+
+  const { data: alerts = [], isLoading } = useQuery<Alert[]>({
+    queryKey: ["/api/alerts"],
+  });
+
+  const createAlertMutation = useMutation({
+    mutationFn: async (newAlert: typeof formData) => {
+      const res = await fetch("/api/alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newAlert),
+      });
+      if (!res.ok) throw new Error("Failed to create alert");
+      return res.json();
     },
-    {
-      id: 2,
-      route: "Qualquer ✈️ LIS",
-      target: "Econômica < R$ 3.000",
-      status: true,
-      hits: 0,
-      lastHit: "-",
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/alerts"] });
+      setIsDialogOpen(false);
+      setFormData({ route: "", target: "", status: true });
+      toast({
+        title: "Alerta criado!",
+        description: "Você será notificado quando uma oportunidade surgir.",
+      });
     },
-    {
-      id: 3,
-      route: "VCP ✈️ MCO",
-      target: "Azul Fidelidade < 60k pts",
-      status: false,
-      hits: 12,
-      lastHit: "Ontem",
+  });
+
+  const updateAlertMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: number; status: boolean }) => {
+      const res = await fetch(`/api/alerts/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error("Failed to update alert");
+      return res.json();
     },
-  ];
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/alerts"] });
+    },
+  });
+
+  const deleteAlertMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`/api/alerts/${id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Failed to delete alert");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/alerts"] });
+      toast({
+        title: "Alerta removido!",
+        description: "O alerta foi excluído com sucesso.",
+      });
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    createAlertMutation.mutate(formData);
+  };
 
   return (
     <AppLayout>
@@ -53,58 +117,118 @@ export default function AlertsPage() {
               Seja notificado quando oportunidades surgirem.
             </p>
           </div>
-          <Button className="shadow-lg shadow-primary/25">
-            <Plus className="mr-2 h-4 w-4" />
-            Criar Alerta
-          </Button>
+          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="shadow-lg shadow-primary/25" data-testid="button-create-alert">
+                <Plus className="mr-2 h-4 w-4" />
+                Criar Alerta
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Criar Novo Alerta</DialogTitle>
+                <DialogDescription>
+                  Configure um alerta para monitorar oportunidades de viagem.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Rota</Label>
+                  <Input
+                    data-testid="input-alert-route"
+                    placeholder="Ex: GRU ✈️ MIA"
+                    value={formData.route}
+                    onChange={(e) => setFormData({ ...formData, route: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Critério</Label>
+                  <Input
+                    data-testid="input-alert-target"
+                    placeholder="Ex: Executiva < R$ 5.000"
+                    value={formData.target}
+                    onChange={(e) => setFormData({ ...formData, target: e.target.value })}
+                    required
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit" data-testid="button-submit-alert" disabled={createAlertMutation.isPending}>
+                    {createAlertMutation.isPending ? "Criando..." : "Criar Alerta"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         </div>
 
-        <div className="grid gap-4">
-          {alerts.map((alert) => (
-            <Card key={alert.id} className="group hover:border-primary/50 transition-all">
-              <CardContent className="p-6 flex items-center justify-between">
-                <div className="flex items-start gap-4">
-                  <div className="h-12 w-12 bg-slate-100 rounded-full flex items-center justify-center mt-1">
-                    <Bell className="h-6 w-6 text-slate-600" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2">
-                      {alert.route}
-                      {!alert.status && (
-                        <Badge variant="outline" className="text-slate-400 font-normal text-xs">Pausado</Badge>
-                      )}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Badge variant="secondary" className="font-mono text-xs">
-                        {alert.target}
-                      </Badge>
+        {isLoading ? (
+          <div className="text-center py-8 text-slate-500">Carregando...</div>
+        ) : alerts.length === 0 ? (
+          <div className="text-center py-12">
+            <Bell className="h-12 w-12 text-slate-300 mx-auto mb-4" />
+            <h3 className="text-lg font-semibold text-slate-900 mb-1">Nenhum alerta criado</h3>
+            <p className="text-slate-500 mb-4">Crie seu primeiro alerta para começar a monitorar oportunidades.</p>
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            {alerts.map((alert) => (
+              <Card key={alert.id} className="group hover:border-primary/50 transition-all" data-testid={`card-alert-${alert.id}`}>
+                <CardContent className="p-6 flex items-center justify-between">
+                  <div className="flex items-start gap-4">
+                    <div className="h-12 w-12 bg-slate-100 rounded-full flex items-center justify-center mt-1">
+                      <Bell className="h-6 w-6 text-slate-600" />
                     </div>
-                    <p className="text-sm text-slate-500 mt-2">
-                      Última notificação: {alert.lastHit} • {alert.hits} ocorrências
-                    </p>
+                    <div>
+                      <h3 className="font-bold text-lg text-slate-900 flex items-center gap-2" data-testid={`text-alert-route-${alert.id}`}>
+                        {alert.route}
+                        {!alert.status && (
+                          <Badge variant="outline" className="text-slate-400 font-normal text-xs">Pausado</Badge>
+                        )}
+                      </h3>
+                      <div className="flex items-center gap-2 mt-1">
+                        <Badge variant="secondary" className="font-mono text-xs" data-testid={`text-alert-target-${alert.id}`}>
+                          {alert.target}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-slate-500 mt-2">
+                        Última notificação: {alert.lastHit || "-"} • {alert.hits} ocorrências
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-6">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-slate-600">Ativo</span>
-                    <Switch checked={alert.status} />
+                  <div className="flex items-center gap-6">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-slate-600">Ativo</span>
+                      <Switch
+                        checked={alert.status}
+                        onCheckedChange={(checked) =>
+                          updateAlertMutation.mutate({ id: alert.id, status: checked })
+                        }
+                        data-testid={`switch-alert-${alert.id}`}
+                      />
+                    </div>
+                    <div className="flex gap-2 border-l pl-6 border-slate-100">
+                      <Button variant="ghost" size="icon" className="text-slate-400 hover:text-blue-600" data-testid={`button-edit-${alert.id}`}>
+                        <Edit className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-slate-400 hover:text-red-600"
+                        onClick={() => deleteAlertMutation.mutate(alert.id)}
+                        data-testid={`button-delete-${alert.id}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex gap-2 border-l pl-6 border-slate-100">
-                    <Button variant="ghost" size="icon" className="text-slate-400 hover:text-blue-600">
-                      <Edit className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600">
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
         
-        {/* Pro Tip */}
         <Card className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white border-none">
           <CardContent className="p-8 flex items-center gap-6">
             <div className="h-14 w-14 bg-white/10 rounded-xl flex items-center justify-center flex-shrink-0">
